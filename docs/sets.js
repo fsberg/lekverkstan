@@ -1,0 +1,188 @@
+// Manakeep – Set: alla set och korten i dem, direkt från Scryfall (gratis, tillåter anrop från webbläsaren)
+'use strict';
+
+const SET_TYPES = {
+  vanliga: ['expansion', 'core', 'masters', 'draft_innovation', 'starter', 'funny'],
+  commander: ['commander'],
+};
+const SET_HIDE = new Set(['token', 'memorabilia', 'minigame', 'alchemy', 'vanguard', 'treasure_chest']);
+const RARITY_SV = { common: 'Vanlig', uncommon: 'Ovanlig', rare: 'Sällsynt', mythic: 'Mytisk', special: 'Special', bonus: 'Bonus' };
+const RARITY_ORDER = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus'];
+
+let setScryLast = 0;
+async function setScry(url) {
+  const wait = setScryLast + 110 - Date.now(); // Scryfall vill ha högst ~10 anrop i sekunden
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  setScryLast = Date.now();
+  const r = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (r.status === 404) return { data: [] };
+  if (!r.ok) throw new Error(`${r.status} från Scryfall`);
+  return r.json();
+}
+
+// listan över set sparas i telefonen ett dygn
+async function loadSets() {
+  if (loadSets.list) return loadSets.list;
+  try {
+    const c = JSON.parse(localStorage.getItem('lv-sets') || 'null');
+    if (c && Date.now() - c.at < 24 * 3600e3 && Array.isArray(c.list)) return (loadSets.list = c.list);
+  } catch {}
+  const j = await setScry('https://api.scryfall.com/sets');
+  const list = (j.data || []).filter(s => !s.digital && !SET_HIDE.has(s.set_type) && s.card_count > 0).map(s => ({
+    code: s.code, name: s.name, type: s.set_type, released: s.released_at || '', count: s.card_count, icon: s.icon_svg_uri || '', parent: s.parent_set_code || '',
+  })).sort((a, b) => b.released.localeCompare(a.released) || a.name.localeCompare(b.name));
+  try { localStorage.setItem('lv-sets', JSON.stringify({ at: Date.now(), list })); } catch {}
+  return (loadSets.list = list);
+}
+
+// korten i ett set (alla utgåvor med eget samlarnummer)
+const setCache = {};
+async function loadSetCards(code) {
+  if (setCache[code]) return setCache[code];
+  let url = 'https://api.scryfall.com/cards/search?unique=prints&order=set&q=' + encodeURIComponent('e:' + code);
+  const out = [];
+  for (let i = 0; url && i < 12; i++) {
+    const j = await setScry(url);
+    for (const c of j.data || []) {
+      const img = c.image_uris || c.card_faces?.[0]?.image_uris || {};
+      const eur = c.prices?.eur ? +c.prices.eur : null, foil = c.prices?.eur_foil ? +c.prices.eur_foil : null;
+      out.push({ id: c.id, name: c.name, cn: c.collector_number, n: parseInt(c.collector_number, 10) || 0, rarity: c.rarity, thumb: img.small || '', image: img.normal || '',
+        eur, eur_foil: foil, val: eur ?? foil, foilOnly: eur == null && foil != null, type: (c.type_line || c.card_faces?.[0]?.type_line || '').split(' — ')[0] });
+    }
+    url = j.has_more ? j.next_page : null;
+  }
+  out.sort((a, b) => a.n - b.n || a.cn.localeCompare(b.cn));
+  setCache[code] = out;
+  // namnen sparas så att set-listan kan visa hur många man har
+  try {
+    const seen = JSON.parse(localStorage.getItem('lv-setseen') || '{}');
+    seen[code] = { at: Date.now(), names: [...new Set(out.map(c => c.name))] };
+    const keep = Object.entries(seen).sort((a, b) => b[1].at - a[1].at).slice(0, 40);
+    localStorage.setItem('lv-setseen', JSON.stringify(Object.fromEntries(keep)));
+  } catch {}
+  return out;
+}
+function setSeen() { try { return JSON.parse(localStorage.getItem('lv-setseen') || '{}'); } catch { return {}; } }
+const ownsPrint = c => printsOf(c.name).some(p => p.id === c.id);
+
+function viewSets(code) {
+  setNav('set');
+  if (code) return viewSet(code);
+  const st = viewSets.st = viewSets.st || { type: 'vanliga', q: '' };
+  $('#app').innerHTML = `<div id="sets"><div class="row"><h1>Set</h1><span class="spacer"></span>
+      <input type="search" id="setQ" placeholder="Sök set, t.ex. Duskmourn eller DSK" value="${esc(st.q)}" style="width:240px"></div>
+    <div class="row small" style="margin:.6rem 0"><div class="seg" id="setType">${[['vanliga', 'Vanliga set'], ['commander', 'Commander'], ['ovrigt', 'Övrigt'], ['alla', 'Alla']].map(([k, l]) => `<button data-t="${k}" class="${st.type === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div id="setList"><div class="card"><p class="muted">Hämtar set från Scryfall…</p></div></div></div>`;
+  const draw = list => {
+    const box = $('#setList'); if (!box) return;
+    const q = st.q.trim().toLowerCase(), seen = setSeen(), today = new Date().toISOString().slice(0, 10);
+    const known = new Set([...SET_TYPES.vanliga, ...SET_TYPES.commander]);
+    const shown = list.filter(s => (st.type === 'alla' || (st.type === 'ovrigt' ? !known.has(s.type) : SET_TYPES[st.type].includes(s.type)))
+      && (!q || s.name.toLowerCase().includes(q) || s.code === q));
+    if (!shown.length) { box.innerHTML = '<div class="card empty">Inga set matchar.</div>'; return; }
+    let year = '';
+    box.innerHTML = shown.slice(0, 400).map(s => {
+      const y = s.released.slice(0, 4), head = y !== year ? `<h3 class="set-year">${esc(y || 'Okänt år')}</h3>` : ''; year = y;
+      const names = seen[s.code]?.names, have = names ? names.filter(n => S.collection[n]).length : null;
+      return `${head}<a class="set-tile" href="#/set/${esc(s.code)}">${s.icon ? `<img src="${esc(s.icon)}" alt="" loading="lazy">` : '<span></span>'}
+        <span class="set-name"><b>${esc(s.name)}</b><span class="muted small">${esc(s.code.toUpperCase())} · ${esc(s.released)}${s.released > today ? ' · <span class="pill">kommer</span>' : ''}</span></span>
+        <span class="muted small set-count">${have != null ? `<b class="${have ? 'good' : ''}">${have}</b> / ${names.length} kort` : `${s.count} kort`}</span></a>`;
+    }).join('') + (shown.length > 400 ? `<p class="muted small">Visar 400 av ${shown.length}. Sök för att hitta fler.</p>` : '');
+  };
+  loadSets().then(draw, e => { const b = $('#setList'); if (b) b.innerHTML = `<div class="card empty">Kunde inte hämta set: ${esc(e.message)}</div>`; });
+  $('#setQ').oninput = e => { st.q = e.target.value; if (loadSets.list) draw(loadSets.list); };
+  $('#setType').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; st.type = b.dataset.t; $$('#setType button').forEach(x => x.classList.toggle('on', x === b)); if (loadSets.list) draw(loadSets.list); };
+}
+
+function viewSet(code) {
+  code = code.toLowerCase();
+  const st = viewSet.st = viewSet.st || { q: '', from: '', to: '', min: '', rar: '', own: 'alla', sort: 'nr', view: 'bilder' };
+  if (viewSet.code !== code) { Object.assign(st, { q: '', from: '', to: '', min: '', rar: '' }); viewSet.code = code; }
+  const meta = loadSets.list?.find(s => s.code === code);
+  $('#app').innerHTML = `<div id="set1">
+    <div class="row"><a href="#/set" class="btn small">← Alla set</a>
+      <h1 style="margin:0 .4rem">${meta?.icon ? `<img src="${esc(meta.icon)}" alt="" class="set-icon">` : ''}${esc(meta?.name || code.toUpperCase())}</h1>
+      <span class="muted small">${esc(code.toUpperCase())}${meta ? ' · ' + esc(meta.released) : ''}</span><span class="spacer"></span><span id="setHave" class="muted"></span></div>
+    <div class="card" style="margin-top:.8rem">
+      <div class="row small set-filters">
+        <input type="search" id="sfQ" placeholder="Namn…" value="${esc(st.q)}" style="width:160px">
+        <label>Nr <input type="number" id="sfFrom" min="0" placeholder="från" value="${esc(st.from)}" style="width:4.6rem"> – <input type="number" id="sfTo" min="0" placeholder="till" value="${esc(st.to)}" style="width:4.6rem"></label>
+        <label>Värde minst <input type="number" id="sfMin" min="0" placeholder="0" value="${esc(st.min)}" style="width:4.6rem"> kr</label>
+        <label>Sällsynthet <select id="sfRar"><option value="">Alla</option>${RARITY_ORDER.map(r => `<option value="${r}" ${st.rar === r ? 'selected' : ''}>${RARITY_SV[r]}</option>`).join('')}</select></label>
+        <label>Sortera <select id="sfSort">${[['nr', 'Nummer'], ['namn', 'Namn'], ['varde', 'Värde']].map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      </div>
+      <div class="row small" style="margin-top:.5rem">
+        <div class="seg" id="sfOwn">${[['alla', 'Alla'], ['saknas', 'Kort jag saknar'], ['har', 'Kort jag har']].map(([k, l]) => `<button data-own="${k}" class="${st.own === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <span class="spacer"></span>
+        <div class="seg" id="sfView">${[['bilder', 'Bilder'], ['lista', 'Lista']].map(([k, l]) => `<button data-v="${k}" class="${st.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      </div>
+      <div id="setRes" style="margin-top:.8rem"><p class="muted">Hämtar korten från Scryfall…</p></div>
+    </div></div>`;
+  if (!meta && !loadSets.list) loadSets().then(() => location.hash === '#/set/' + code && render()).catch(() => {});
+
+  const draw = () => {
+    const box = $('#setRes'), cards = setCache[code]; if (!box || !cards) return;
+    const names = [...new Set(cards.map(c => c.name))], have = names.filter(n => S.collection[n]).length;
+    const value = names.filter(n => S.collection[n]).reduce((a, n) => a + (cards.find(c => c.name === n)?.val || 0), 0);
+    $('#setHave').innerHTML = names.length ? `Du har <b>${have}</b> av ${names.length} kort (${Math.round(have / names.length * 100)} %)` : '';
+    const q = st.q.trim().toLowerCase(), from = st.from === '' ? -1 : +st.from, to = st.to === '' ? Infinity : +st.to, min = +st.min || 0;
+    let list = cards.filter(c => (!q || c.name.toLowerCase().includes(q)) && c.n >= from && c.n <= to && (!min || (c.val != null && sek(c.val) >= min))
+      && (!st.rar || c.rarity === st.rar) && (st.own === 'alla' || (st.own === 'har' ? !!S.collection[c.name] : !S.collection[c.name])));
+    if (st.sort === 'namn') list = list.slice().sort((a, b) => a.name.localeCompare(b.name) || a.n - b.n);
+    if (st.sort === 'varde') list = list.slice().sort((a, b) => (b.val ?? -1) - (a.val ?? -1));
+    const sum = list.reduce((a, c) => a + (c.val || 0), 0);
+    const info = `<p class="small muted">${list.length} av ${cards.length} kort${list.length ? ` · tillsammans ca ${krE(sum)}` : ''}${st.own === 'saknas' && list.length ? ' att köpa' : ''}. Bilderna med färg är kort du har.</p>`;
+    if (!list.length) { box.innerHTML = info + '<div class="empty">Inga kort med de filtren.</div>'; return; }
+    const btns = c => `<button class="icon-btn" data-add="${esc(c.id)}" title="Lägg till ett ex av just den här utgåvan i samlingen">＋</button>${S.v3 ? `<button class="icon-btn" data-wish="${esc(c.id)}" title="Önskelista">${S.wishlist.some(w => w.name === c.name) ? '♥' : '♡'}</button>` : ''}`;
+    const mine = c => S.collection[c.name] || 0;
+    box.innerHTML = info + (st.view === 'lista'
+      ? `<div class="table-scroll"><table><thead><tr><th class="num">Nr</th><th>Kort</th><th>Sällsynthet</th><th class="num">Värde</th><th class="num">Har</th><th></th></tr></thead><tbody>
+          ${list.map(c => `<tr data-id="${esc(c.id)}" class="${mine(c) ? '' : 'muted-row'}"><td class="num small">${esc(c.cn)}</td>
+            <td><span data-img="${esc(c.image)}" data-open style="cursor:pointer">${esc(c.name)}</span><div class="muted small">${esc(c.type)}</div></td>
+            <td class="small rar-${esc(c.rarity)}">${esc(RARITY_SV[c.rarity] || c.rarity)}</td>
+            <td class="num small">${c.val != null ? krE(c.val) + (c.foilOnly ? ' <span class="foil" title="Finns bara i foil">✦</span>' : '') : '–'}</td>
+            <td class="num">${mine(c) ? `<b class="good">${mine(c)}</b>${ownsPrint(c) ? ' <span title="Du har just den här utgåvan">✓</span>' : ''}` : ''}</td>
+            <td class="nowrap">${btns(c)}</td></tr>`).join('')}</tbody></table></div>`
+      : `<ul class="vgrid set-grid">${list.map(c => `<li data-id="${esc(c.id)}" class="${mine(c) ? 'have' : 'lack'}">
+          ${c.thumb ? `<img loading="lazy" src="${esc(c.thumb)}" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open>` : `<div class="noimg" data-open>${esc(c.name)}</div>`}
+          ${mine(c) ? `<span class="set-own" title="${ownsPrint(c) ? 'Du har just den här utgåvan' : 'Du har kortet (annan eller okänd utgåva)'}">${ownsPrint(c) ? '✓' : ''}${mine(c)}</span>` : ''}
+          <div class="small set-cap"><span class="muted">#${esc(c.cn)}</span> <span class="rar-${esc(c.rarity)}" title="${esc(RARITY_SV[c.rarity] || '')}">●</span> ${c.val != null ? krE(c.val) : ''}<span class="spacer"></span>${btns(c)}</div></li>`).join('')}</ul>`);
+  };
+
+  const fail = e => { const b = $('#setRes'); if (b) b.innerHTML = `<div class="empty">Kunde inte hämta korten: ${esc(e.message)}</div>`; };
+  if (setCache[code]) draw(); else loadSetCards(code).then(draw, fail);
+
+  const soon = () => { clearTimeout(viewSet.t); viewSet.t = setTimeout(draw, 200); };
+  $('#sfQ').oninput = e => { st.q = e.target.value; soon(); };
+  $('#sfFrom').oninput = e => { st.from = e.target.value; soon(); };
+  $('#sfTo').oninput = e => { st.to = e.target.value; soon(); };
+  $('#sfMin').oninput = e => { st.min = e.target.value; soon(); };
+  $('#sfRar').onchange = e => { st.rar = e.target.value; draw(); };
+  $('#sfSort').onchange = e => { st.sort = e.target.value; draw(); };
+  $('#sfOwn').onclick = e => { const b = e.target.closest('[data-own]'); if (!b) return; st.own = b.dataset.own; $$('#sfOwn button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  $('#sfView').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; st.view = b.dataset.v; $$('#sfView button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  $('#setRes').onclick = async e => {
+    const el = e.target.closest('[data-add],[data-wish],[data-open]'); if (!el) return;
+    const id = el.dataset.add || el.dataset.wish || el.closest('[data-id]')?.dataset.id;
+    const c = setCache[code]?.find(x => x.id === id); if (!c) return;
+    if (S.offline) { toast('Ingen anslutning – ändringar sparas inte'); return; }
+    try {
+      if (el.dataset.add) {
+        await ensureCards([c.name]).catch(() => {});
+        await setOwned(c.name, (S.collection[c.name] || 0) + 1);
+        if (S.v4) {
+          const pr = printsOf(c.name).map(p => ({ ...p })), hit = pr.find(p => p.id === c.id && !p.foil);
+          if (hit) hit.qty++; else pr.push({ id: c.id, set: code, cn: c.cn, foil: c.foilOnly, qty: 1, eur: c.foilOnly ? c.eur_foil : c.eur });
+          await savePrints(c.name, pr).catch(() => {});
+        }
+        toast(`+1 ${c.name} (${code.toUpperCase()} #${c.cn})`); draw();
+      } else if (el.dataset.wish) {
+        await ensureCards([c.name]).catch(() => {});
+        await addToWishlist(c.name); draw();
+      } else {
+        await ensureCards([c.name]).catch(() => {});
+        cardModal(c.name);
+      }
+    } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
+  };
+}

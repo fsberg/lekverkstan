@@ -4248,6 +4248,7 @@ function render() {
   else if (h.startsWith('/draft')) { location.replace('#/matcher/turnering'); return; }
   else if ((m = h.match(/^\/gruppkod\/([\w-]{4,20})$/))) viewJoinLink(decodeURIComponent(m[1]));
   else if (h.startsWith('/samling')) viewCollection();
+  else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) viewSets(m[1] || '');
   else if (h.startsWith('/installningar')) viewSettings();
   else viewDecks();
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);
