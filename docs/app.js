@@ -350,6 +350,7 @@ function cardModal(name, deck) {
         <p class="muted small">${esc(c?.type_line || '')} ${c ? manaHtml(c.mana_cost) : ''}</p>
         <p class="oracle">${esc(c?.oracle_text || '')}</p>
         ${c?.id ? '<p class="small" style="margin:.2rem 0"><a href="#" id="rulGo">Regelfrågor och förtydliganden</a></p><div id="rulBox" class="small"></div>' : ''}
+        <p class="small" style="margin:.2rem 0"><a href="#" id="setsGo">Vilka set finns kortet i?</a></p><div id="setsBox" class="small"></div>
         <p class="small">Commander: <b>${esc(c?.legalities.commander || '?')}</b> · Modern: <b>${esc(c?.legalities.modern || '?')}</b> · värde ca ${krE(c?.eur)} <span class="muted">(Cardmarket ${eur(c?.eur)})</span>
           ${c?.game_changer ? ' · <span class="pill warn" title="Kortet finns på Wizards lista över game changers och påverkar lekens bracket">game changer</span>' : ''}</p>
         <div class="row small">
@@ -388,6 +389,24 @@ function cardModal(name, deck) {
       } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
     };
     box.addEventListener('click', e => { const t = e.target.closest('[data-swap]'); if (t) $('#cdImg', box).src = t.dataset.swap; });
+    // alla set där kortet getts ut, nyaste först, med länk till setet
+    $('#setsGo', box).onclick = async e => {
+      e.preventDefault();
+      const el = $('#setsBox', box); el.innerHTML = '<p class="muted">Hämtar…</p>';
+      try {
+        const all = await api('/api/prints?name=' + encodeURIComponent(name)), mine = new Set(printsOf(name).map(p => p.id));
+        const sets = [];
+        for (const p of all.slice().sort((a, b) => (b.released || '').localeCompare(a.released || ''))) {
+          let s = sets.find(x => x.set === p.set);
+          if (!s) sets.push(s = { set: p.set, name: p.set_name, released: p.released, prints: [] });
+          s.prints.push(p);
+        }
+        el.innerHTML = sets.length ? `<p class="muted" style="margin:.3rem 0">Finns i ${sets.length} set:</p><ul class="in-sets">${sets.map(s => {
+          const lo = Math.min(...s.prints.map(p => p.eur ?? p.eur_foil ?? Infinity));
+          return `<li><a href="#/set/${esc(s.set)}" data-close><b>${esc(s.set.toUpperCase())}</b> ${esc(s.name)}</a> <span class="muted">${esc((s.released || '').slice(0, 4))} · ${s.prints.map(p => `<span data-img="${esc(printImg(p))}" title="${esc(p.extra.join(', '))}">#${esc(p.cn)}${mine.has(p.id) ? ' <b class="good">✓</b>' : ''}</span>`).join(', ')}${lo < Infinity ? ' · ' + krE(lo) : ''}</span></li>`;
+        }).join('')}</ul>` : '<p class="muted">Hittade inga utgåvor.</p>';
+      } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
+    };
     if ($('#toPrints', box)) $('#toPrints', box).onclick = () => printsModal(name, () => cardModal(name, deck));
     if ($('#loanGo', box)) $('#loanGo', box).onclick = async () => {
       const borrower = $('#loanTo', box).value.trim();

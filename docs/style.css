@@ -668,3 +668,9 @@ th { color: color-mix(in srgb, var(--gold) 55%, var(--text-2)); }
 .rar-common { color: var(--text-2); } .rar-uncommon { color: #8fa6b8; } .rar-rare { color: #d4af37; } .rar-mythic { color: #e0662b; }
 tr.muted-row td { opacity: .7; }
 .nowrap { white-space: nowrap; }
+.set-grid li.other img { outline: 2px dashed color-mix(in srgb, var(--good) 70%, transparent); outline-offset: 1px; }
+.set-own.other { background: var(--surface); color: var(--good); border: 1px dashed var(--good); }
+.set-key { display: inline-block; width: .9em; height: .9em; border-radius: 3px; vertical-align: -.1em; }
+.set-key.have { background: var(--good); } .set-key.other { border: 1.5px dashed var(--good); }
+.in-sets { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+.in-sets li { padding: .15rem 0; border-bottom: 1px solid var(--line, var(--border)); }
