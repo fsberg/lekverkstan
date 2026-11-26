@@ -150,7 +150,7 @@ function viewSet(code) {
             <td class="num">${printQty(c) ? `<b class="good" title="Du har just den här utgåvan">${printQty(c)}</b>` : cls(c) === 'other' ? `<span class="muted small" title="Utgåvan är inte angiven">${unknownQty(c.name)}?</span>` : ''}</td>
             <td class="nowrap">${btns(c)}</td></tr>`).join('')}</tbody></table></div>`
       : `<ul class="vgrid set-grid">${list.map(c => `<li data-id="${esc(c.id)}" class="${cls(c)}">
-          ${c.thumb ? `<img loading="lazy" src="${esc(c.thumb)}" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open>` : `<div class="noimg" data-open>${esc(c.name)}</div>`}
+          ${c.thumb ? `<img loading="lazy" src="${esc(c.thumb)}" srcset="${esc(c.thumb)} 146w, ${esc(c.image)} 488w" sizes="(min-width: 900px) 230px, 46vw" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open>` : `<div class="noimg" data-open>${esc(c.name)}</div>`}
           ${printQty(c) ? `<span class="set-own" title="Du har ${printQty(c)} ex av just den här utgåvan">${printQty(c)}</span>` : cls(c) === 'other' ? `<span class="set-own other" title="Du har ${unknownQty(c.name)} ex utan angiven utgåva. Tryck ＋ på rätt version, eller ange utgåva i kortfönstret.">${unknownQty(c.name)}?</span>` : ''}
           <div class="small set-cap"><span class="muted">#${esc(c.cn)}</span> <span class="rar-${esc(c.rarity)}" title="${esc(RARITY_SV[c.rarity] || '')}">●</span> ${c.val != null ? krE(c.val) : ''}<span class="spacer"></span>${btns(c)}</div></li>`).join('')}</ul>`);
   };

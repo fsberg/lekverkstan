@@ -706,3 +706,4 @@ tr.muted-row td { opacity: .7; }
   .vp-list .vp-steps { grid-area: steps; align-items: flex-start; }
 }
 .vp-kind { min-width: 7.2rem; }
+@media (min-width: 900px) { .set-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .8rem; } }
