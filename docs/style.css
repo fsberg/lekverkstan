@@ -684,3 +684,14 @@ tr.muted-row td { opacity: .7; }
 .vp-grid li:hover img { box-shadow: 0 0 0 2px var(--accent); }
 .vp-grid li.vp-off { opacity: .35; cursor: not-allowed; }
 .vp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.vp-list { list-style: none; margin: .6rem 0 0; padding: 0; max-height: 60vh; overflow: auto; }
+.vp-list li { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-bottom: 1px solid var(--line, var(--border)); }
+.vp-list img { width: 52px; border-radius: 4px; flex: none; }
+.vp-info { flex: 1; min-width: 0; }
+.vp-steps { display: flex; flex-direction: column; gap: .25rem; align-items: flex-end; }
+.vp-step { display: flex; align-items: center; gap: .3rem; font-size: .85rem; }
+.vp-step .btn { min-width: 2rem; padding: .1rem .4rem; }
+.vp-step .vp-n { min-width: 1.4rem; text-align: center; }
+.vp-step.on .vp-n { color: var(--good); }
+.vp-kind { margin-right: .2rem; white-space: nowrap; }

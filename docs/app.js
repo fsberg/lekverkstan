@@ -419,47 +419,64 @@ function cardModal(name, deck) {
   });
 }
 
-// välj version med bilder: ett tryck på en version flyttar ett ex utan angiven utgåva dit,
-// eller lägger till ett nytt ex om alla redan har en utgåva
+// fördela sina ex på versioner: − / + per version (vanlig och foil), aldrig fler än man har
 async function versionPicker(name, back) {
+  const total = S.collection[name] || 0;
+  if (!total) { toast('Lägg först till kortet i samlingen'); return; }
   openModal('<p class="muted">Hämtar versioner…</p>');
   let all = [];
   try { all = await api('/api/prints?name=' + encodeURIComponent(name)); } catch (e) { toast('Kunde inte hämta versioner: ' + e.message, 4000); }
   all.sort((a, b) => (b.released || '').localeCompare(a.released || ''));
-  const st = { foil: false, q: '' };
-  const draw = () => {
-    const unk = unknownOf(name), mine = printsOf(name);
-    openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-      <p class="small muted">${unk ? `<b>${unk} ex</b> saknar utgåva. Tryck på den version du har, så flyttas ett ex dit.` : 'Tryck på en version för att lägga till ett nytt ex av den i samlingen.'} Antal per version ändrar du sedan direkt i samlingen.</p>
-      <div class="row small"><input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" value="${esc(st.q)}" style="flex:1"><label class="chk" style="margin:0"><input type="checkbox" id="vpFoil" ${st.foil ? 'checked' : ''}> ✦ Foil</label></div>
-      ${all.length ? `<ul class="vgrid vp-grid">${all.map(p => {
-        const ok = st.foil ? p.foil : p.nonfoil, have = mine.filter(x => x.id === p.id).reduce((a, x) => a + x.qty, 0), pr = st.foil ? p.eur_foil : p.eur;
-        const txt = `${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')}`.toLowerCase();
-        return `<li data-pid="${esc(p.id)}" data-txt="${esc(txt)}" class="${ok ? '' : 'vp-off'}" title="${ok ? '' : st.foil ? 'Finns inte i foil' : 'Finns bara i foil'}">
-          <img loading="lazy" src="${esc(p.thumb || printImg(p, 'small'))}" alt="" data-img="${esc(printImg(p))}">${have ? `<span class="set-own">${have}</span>` : ''}
-          <div class="small"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)} ${pr != null ? '· ' + krE(pr) : ''}<div class="muted vp-name">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div></li>`;
-      }).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
-      ${back ? '<div class="row" style="margin-top:.6rem"><button class="btn small" id="vpBack">← Tillbaka</button></div>' : ''}`, box => {
-      const filt = () => { const q = st.q.toLowerCase(); $$('.vp-grid li', box).forEach(li => li.hidden = !!q && !li.dataset.txt.includes(q)); };
-      filt();
-      $('#vpQ', box).oninput = e => { st.q = e.target.value; filt(); };
-      $('#vpFoil', box).onchange = e => { st.foil = e.target.checked; draw(); };
-      if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
-      box.addEventListener('click', async e => {
-        const li = e.target.closest('[data-pid]'); if (!li || li.classList.contains('vp-off')) return;
-        const p = all.find(x => x.id === li.dataset.pid), foil = st.foil;
-        const next = printsOf(name).map(x => ({ ...x })), hit = next.find(x => x.id === p.id && !!x.foil === foil), wasUnk = unknownOf(name);
-        if (hit) hit.qty++; else next.push({ id: p.id, set: p.set, cn: p.cn, foil, qty: 1, eur: foil ? p.eur_foil : p.eur });
-        try {
-          await savePrints(name, next);
-          if (!wasUnk) await setOwned(name, (S.collection[name] || 0) + 1);
-          toast(`${name}: ${printLabel({ set: p.set, cn: p.cn, foil })}${wasUnk ? '' : ' (+1 ex)'}`);
-        } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); return; }
-        render(); draw();
-      });
-    });
+  const key = (id, foil) => id + '|' + (foil ? 1 : 0), known = new Set(all.flatMap(p => [key(p.id, false), key(p.id, true)]));
+  // angivna utgåvor som inte finns i listan behålls som de är
+  const keep = printsOf(name).filter(p => !known.has(key(p.id, p.foil)));
+  const cnt = {};
+  for (const p of printsOf(name)) if (known.has(key(p.id, p.foil))) cnt[key(p.id, p.foil)] = (cnt[key(p.id, p.foil)] || 0) + p.qty;
+  // versioner man redan har först
+  all.sort((a, b) => ((cnt[key(b.id, 0)] || 0) + (cnt[key(b.id, 1)] || 0) > 0) - ((cnt[key(a.id, 0)] || 0) + (cnt[key(a.id, 1)] || 0) > 0));
+  const used = () => keep.reduce((a, p) => a + p.qty, 0) + Object.values(cnt).reduce((a, n) => a + n, 0);
+  const step = (p, foil) => {
+    const k = key(p.id, foil), price = foil ? p.eur_foil : p.eur;
+    return `<div class="vp-step" data-k="${esc(k)}"><span class="vp-kind">${foil ? '✦ Foil' : 'Vanlig'}${price != null ? ` <span class="muted">${krE(price)}</span>` : ''}</span>
+      <button class="btn small" data-d="-1" aria-label="En färre">−</button><b class="vp-n">${cnt[k] || 0}</b><button class="btn small" data-d="1" aria-label="En till">+</button></div>`;
   };
-  draw();
+  openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <p class="small" id="vpLeft"></p>
+    <input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" style="width:100%">
+    ${all.length ? `<ul class="vp-list">${all.map(p => `<li data-txt="${esc(`${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')}`.toLowerCase())}">
+        <img loading="lazy" src="${esc(p.thumb || printImg(p, 'small'))}" alt="" data-img="${esc(printImg(p))}">
+        <div class="vp-info"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)}<div class="muted small">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div>
+        <div class="vp-steps">${p.nonfoil ? step(p, false) : ''}${p.foil ? step(p, true) : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
+    <div class="row" style="margin-top:.7rem">${back ? '<button class="btn small" id="vpBack">← Tillbaka</button>' : ''}<span class="spacer"></span><button class="btn primary" id="vpSave">Spara</button></div>`, box => {
+    const refresh = () => {
+      const left = total - used();
+      $('#vpLeft', box).innerHTML = `Du har <b>${total} ex</b>. ${left > 0 ? `<b>${left}</b> av dem har ingen version än.` : '<span class="good">Alla har en version.</span>'}`;
+      $$('.vp-step', box).forEach(el => {
+        const n = cnt[el.dataset.k] || 0;
+        $('.vp-n', el).textContent = n; el.classList.toggle('on', n > 0);
+        $('[data-d="-1"]', el).disabled = !n; $('[data-d="1"]', el).disabled = left <= 0;
+      });
+    };
+    refresh();
+    $('#vpQ', box).oninput = e => { const q = e.target.value.toLowerCase(); $$('.vp-list li', box).forEach(li => li.hidden = !!q && !li.dataset.txt.includes(q)); };
+    if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-d]'); if (!b || b.disabled) return;
+      const k = b.closest('[data-k]').dataset.k, d = +b.dataset.d;
+      if (d > 0 && used() >= total) return;
+      cnt[k] = Math.max(0, (cnt[k] || 0) + d); refresh();
+    });
+    $('#vpSave', box).onclick = async () => {
+      const next = [...keep.map(p => ({ ...p }))];
+      for (const p of all) for (const foil of [false, true]) {
+        const n = cnt[key(p.id, foil)] || 0;
+        if (n) next.push({ id: p.id, set: p.set, cn: p.cn, foil, qty: n, eur: foil ? p.eur_foil : p.eur });
+      }
+      try { await savePrints(name, next); } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); return; }
+      toast('Versionerna sparade'); render();
+      if (back) back(); else closeModal();
+    };
+  });
 }
 
 // välj utgåva och foil för exemplaren man äger (äldre ruta, ersatt av versionPicker)
