@@ -131,7 +131,7 @@ function viewSet(code) {
     if (st.sort === 'namn') list = list.slice().sort((a, b) => a.name.localeCompare(b.name) || a.n - b.n);
     if (st.sort === 'varde') list = list.slice().sort((a, b) => (b.val ?? -1) - (a.val ?? -1));
     const sum = list.reduce((a, c) => a + (c.val || 0), 0);
-    const info = `<p class="small muted">${list.length} av ${cards.length} kort${list.length ? ` · tillsammans ca ${krE(sum)}` : ''}${st.own === 'saknas' && list.length ? ' att köpa' : ''}. Bilderna med färg är kort du har.</p>`;
+    const info = `<p class="small muted">${list.length} av ${cards.length} kort${list.length ? ` · tillsammans ca ${krE(sum)}` : ''}${st.own === 'saknas' && list.length ? ' att köpa' : ''}. Kort du har har grön ram och antal.</p>`;
     if (!list.length) { box.innerHTML = info + '<div class="empty">Inga kort med de filtren.</div>'; return; }
     const btns = c => `<button class="icon-btn" data-add="${esc(c.id)}" title="Lägg till ett ex av just den här utgåvan i samlingen">＋</button>${S.v3 ? `<button class="icon-btn" data-wish="${esc(c.id)}" title="Önskelista">${S.wishlist.some(w => w.name === c.name) ? '♥' : '♡'}</button>` : ''}`;
     const mine = c => S.collection[c.name] || 0;

@@ -660,7 +660,8 @@ th { color: color-mix(in srgb, var(--gold) 55%, var(--text-2)); }
 .set-icon { width: 1.4em; height: 1.4em; vertical-align: -.2em; margin-right: .35rem; }
 .set-filters { flex-wrap: wrap; gap: .5rem .9rem; }
 .set-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
-.set-grid li.have img { box-shadow: 0 0 0 2px var(--good); }
+.set-grid li.have img { box-shadow: 0 0 0 3px var(--good); }
+.set-grid li.lack img { filter: none; }
 .set-own { position: absolute; top: .3rem; right: .3rem; background: var(--good); color: #fff; font-size: .72rem; font-weight: 700; border-radius: 99px; padding: 0 .4rem; line-height: 1.25rem; }
 .set-cap { display: flex; align-items: center; gap: .25rem; margin-top: .15rem; }
 .set-cap .icon-btn { padding: .05rem .25rem; }
