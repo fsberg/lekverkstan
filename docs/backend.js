@@ -204,6 +204,16 @@
 
   // ---------- appens api()-vägar mot Supabase ----------
   const fail = error => { if (error) throw new Error(error.message); };
+  // Supabase lämnar högst 1000 rader per anrop – hämta sida för sida (build() ger en ny fråga varje gång)
+  const allRows = async build => {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const r = await build().range(from, from + 999);
+      if (r.error) return r;
+      out.push(...(r.data || []));
+      if (!r.data || r.data.length < 1000) return { data: out, error: null };
+    }
+  };
   // numeric-kolumner kommer som text från PostgREST
   const wishOut = x => ({ ...x, max_price: x.max_price == null ? null : Number(x.max_price), last_price: x.last_price == null ? null : Number(x.last_price) });
   const deckOut = d => ({ ...d, created: Date.parse(d.created), updated: Date.parse(d.updated) });
@@ -218,19 +228,19 @@
       const [d, c] = await Promise.all([
         // bara egna rader – RLS släpper också igenom andras publika lekar och bytesrader
         sb.from('lv_decks').select('*').eq('owner', user.id).order('updated', { ascending: false }),
-        sb.from('lv_collection').select('name, qty').eq('owner', user.id),
+        allRows(() => sb.from('lv_collection').select('name, qty').eq('owner', user.id).order('name')),
       ]);
       fail(d.error); fail(c.error);
       // v2-tabeller: saknas de (gammal databas) blir det bara tomt
       const [t, g, pr, w, l, cm, bu, sh, ev, wa, mt] = await Promise.all([
-        sb.from('lv_collection').select('name, for_trade').eq('owner', user.id).gt('for_trade', 0),
+        allRows(() => sb.from('lv_collection').select('name, for_trade').eq('owner', user.id).gt('for_trade', 0).order('name')),
         sb.from('lv_games').select('*').order('played_on', { ascending: false }).order('created', { ascending: false }),
         sb.from('lv_profiles').select('display_name').eq('user_id', user.id).maybeSingle(),
         // v3-tabeller
         sb.from('lv_wishlist').select('*').order('created'),
         sb.from('lv_loans').select('*').order('lent_on', { ascending: false }),
         // v4: datum och utgåvor
-        sb.from('lv_collection').select('name, added, prints').eq('owner', user.id),
+        allRows(() => sb.from('lv_collection').select('name, added, prints').eq('owner', user.id).order('name')),
         // v6: ihopbyggda lekar
         sb.from('lv_decks').select('built').limit(0),
         // v7: topplista och spelkvällar
@@ -390,7 +400,7 @@
       return data.map(x => ({ ...deckOut(x), ownerName: nm[x.owner] || 'Okänd' }));
     }
     if (p === '/api/trades') {
-      const { data, error } = await sb.from('lv_collection').select('owner, name, for_trade' + (v4 ? ', prints' : '')).gt('for_trade', 0).neq('owner', user.id).limit(2000);
+      const { data, error } = await allRows(() => sb.from('lv_collection').select('owner, name, for_trade' + (v4 ? ', prints' : '')).gt('for_trade', 0).neq('owner', user.id).order('owner').order('name'));
       fail(error);
       const nm = await names(data.map(x => x.owner));
       return data.map(x => ({ name: x.name, qty: x.for_trade, owner: x.owner, ownerName: nm[x.owner] || 'Okänd', prints: x.prints || [] }));
