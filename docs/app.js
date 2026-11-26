@@ -91,6 +91,8 @@ function cardVal(name, qty) {
 }
 const ownPrinted = (name, qty) => printsOf(name).some(p => p.eur != null) && cardVal(name, qty) !== (S.cards[name]?.eur ?? 0) * qty;
 const foilQty = name => printsOf(name).filter(p => p.foil).reduce((a, p) => a + p.qty, 0);
+// ex utan angiven utgåva
+const unknownOf = name => Math.max(0, (S.collection[name] || 0) - printsOf(name).reduce((a, p) => a + p.qty, 0));
 // värde för det man äger: angivna utgåvor med sina priser, resten till billigaste utgåvan
 function colValue(name) {
   const c = S.cards[name], q = S.collection[name] || 0;
@@ -407,7 +409,7 @@ function cardModal(name, deck) {
         }).join('')}</ul>` : '<p class="muted">Hittade inga utgåvor.</p>';
       } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
     };
-    if ($('#toPrints', box)) $('#toPrints', box).onclick = () => printsModal(name, () => cardModal(name, deck));
+    if ($('#toPrints', box)) $('#toPrints', box).onclick = () => versionPicker(name, () => cardModal(name, deck));
     if ($('#loanGo', box)) $('#loanGo', box).onclick = async () => {
       const borrower = $('#loanTo', box).value.trim();
       if (!borrower) return toast('Skriv vem som lånar kortet');
@@ -417,7 +419,50 @@ function cardModal(name, deck) {
   });
 }
 
-// välj utgåva och foil för exemplaren man äger
+// välj version med bilder: ett tryck på en version flyttar ett ex utan angiven utgåva dit,
+// eller lägger till ett nytt ex om alla redan har en utgåva
+async function versionPicker(name, back) {
+  openModal('<p class="muted">Hämtar versioner…</p>');
+  let all = [];
+  try { all = await api('/api/prints?name=' + encodeURIComponent(name)); } catch (e) { toast('Kunde inte hämta versioner: ' + e.message, 4000); }
+  all.sort((a, b) => (b.released || '').localeCompare(a.released || ''));
+  const st = { foil: false, q: '' };
+  const draw = () => {
+    const unk = unknownOf(name), mine = printsOf(name);
+    openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+      <p class="small muted">${unk ? `<b>${unk} ex</b> saknar utgåva. Tryck på den version du har, så flyttas ett ex dit.` : 'Tryck på en version för att lägga till ett nytt ex av den i samlingen.'} Antal per version ändrar du sedan direkt i samlingen.</p>
+      <div class="row small"><input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" value="${esc(st.q)}" style="flex:1"><label class="chk" style="margin:0"><input type="checkbox" id="vpFoil" ${st.foil ? 'checked' : ''}> ✦ Foil</label></div>
+      ${all.length ? `<ul class="vgrid vp-grid">${all.map(p => {
+        const ok = st.foil ? p.foil : p.nonfoil, have = mine.filter(x => x.id === p.id).reduce((a, x) => a + x.qty, 0), pr = st.foil ? p.eur_foil : p.eur;
+        const txt = `${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')}`.toLowerCase();
+        return `<li data-pid="${esc(p.id)}" data-txt="${esc(txt)}" class="${ok ? '' : 'vp-off'}" title="${ok ? '' : st.foil ? 'Finns inte i foil' : 'Finns bara i foil'}">
+          <img loading="lazy" src="${esc(p.thumb || printImg(p, 'small'))}" alt="" data-img="${esc(printImg(p))}">${have ? `<span class="set-own">${have}</span>` : ''}
+          <div class="small"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)} ${pr != null ? '· ' + krE(pr) : ''}<div class="muted vp-name">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div></li>`;
+      }).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
+      ${back ? '<div class="row" style="margin-top:.6rem"><button class="btn small" id="vpBack">← Tillbaka</button></div>' : ''}`, box => {
+      const filt = () => { const q = st.q.toLowerCase(); $$('.vp-grid li', box).forEach(li => li.hidden = !!q && !li.dataset.txt.includes(q)); };
+      filt();
+      $('#vpQ', box).oninput = e => { st.q = e.target.value; filt(); };
+      $('#vpFoil', box).onchange = e => { st.foil = e.target.checked; draw(); };
+      if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
+      box.addEventListener('click', async e => {
+        const li = e.target.closest('[data-pid]'); if (!li || li.classList.contains('vp-off')) return;
+        const p = all.find(x => x.id === li.dataset.pid), foil = st.foil;
+        const next = printsOf(name).map(x => ({ ...x })), hit = next.find(x => x.id === p.id && !!x.foil === foil), wasUnk = unknownOf(name);
+        if (hit) hit.qty++; else next.push({ id: p.id, set: p.set, cn: p.cn, foil, qty: 1, eur: foil ? p.eur_foil : p.eur });
+        try {
+          await savePrints(name, next);
+          if (!wasUnk) await setOwned(name, (S.collection[name] || 0) + 1);
+          toast(`${name}: ${printLabel({ set: p.set, cn: p.cn, foil })}${wasUnk ? '' : ' (+1 ex)'}`);
+        } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); return; }
+        render(); draw();
+      });
+    });
+  };
+  draw();
+}
+
+// välj utgåva och foil för exemplaren man äger (äldre ruta, ersatt av versionPicker)
 async function printsModal(name, back) {
   const total = S.collection[name] || 0;
   let list = printsOf(name).map(p => ({ ...p }));
@@ -1677,6 +1722,15 @@ function viewCollection() {
       antal: (a, b) => S.collection[b] - S.collection[a] || a.localeCompare(b),
     }[sortBy] || (() => 0));
   const day = t => t ? new Date(t).toLocaleDateString('sv-SE') : '';
+  // varje utgåva (och foil) blir en egen rad; ex utan angiven utgåva samlas på en rad
+  const vrows = [];
+  for (const n of shown) {
+    const c = S.cards[n], pr = printsOf(n), unk = unknownOf(n);
+    pr.forEach((p, i) => { if (p.qty > 0) vrows.push({ n, p, i, qty: p.qty, val: (p.eur ?? (p.foil ? c?.eur_foil : null) ?? c?.eur ?? 0) * p.qty }); });
+    if (unk || !pr.length) vrows.push({ n, p: null, i: 'u', qty: unk, val: (c?.eur || 0) * unk });
+  }
+  if (sortBy === 'varde') vrows.sort((a, b) => b.val - a.val);
+  if (sortBy === 'antal') vrows.sort((a, b) => b.qty - a.qty);
   const loanRows = S.loans.map(l => `<tr data-loan="${esc(l.id)}"><td><span data-img="${esc(S.cards[l.name]?.image || scryImg(l.name))}">${esc(l.name)}</span></td><td class="num">${l.qty}</td>
     <td>${esc(l.borrower)}</td><td class="small">${esc(l.lent_on)}</td><td><button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></td></tr>`).join('');
   $('#app').innerHTML = `<div id="col">
@@ -1691,12 +1745,13 @@ function viewCollection() {
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
         : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th>Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
-          ${shown.map(n => `<tr data-name="${esc(n)}"><td><span data-img="${esc(ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}${foilQty(n) ? ` <span class="foil" title="${foilQty(n)} foil">✦${foilQty(n) > 1 ? foilQty(n) : ''}</span>` : ''}${sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
-            <td class="muted small">${esc((S.cards[n]?.type_line || '').split(' — ')[0])}</td>
-            <td class="small muted">${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>
-            <td class="num small">${S.cards[n]?.eur || printsOf(n).length ? krE(colValue(n)) : ''}</td>
-            <td class="num"><input type="number" min="0" max="999" value="${S.collection[n]}" style="width:4.5rem" data-qty></td>
-            ${S.cloud ? `<td class="num"><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade></td>` : ''}</tr>`).join('')}
+          ${(() => { const seen = new Set(); return vrows.map(r => { const n = r.n, p = r.p, first = !seen.has(n); seen.add(n); return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${first ? '' : 'ver-row'}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
+              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${esc(printLabel(p))}</span>` : S.v4 ? `<a href="#" data-ver class="muted">${printsOf(n).length ? 'utgåva ej angiven – ange' : 'ange utgåva'}</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
+            <td class="muted small">${first ? esc((S.cards[n]?.type_line || '').split(' — ')[0]) : ''}</td>
+            <td class="small muted">${first && used[n] ? esc([...used[n]].join(', ')) : ''}${first && shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>
+            <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
+            <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
+            ${S.cloud ? `<td class="num">${first ? `<input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade>` : ''}</td>` : ''}</tr>`; }).join(''); })()}
           </tbody></table></div>` : `<div class="empty">${names.length ? 'Inga kort med det filtret.' : 'Samlingen är tom. Bocka i kort i dina lekar, sök ovan, eller klistra in en lista till höger.'}</div>`}
       </div>
       <div class="grid" style="align-content:start">
@@ -1732,12 +1787,19 @@ function viewCollection() {
       return;
     }
     if (!e.target.matches('[data-qty]')) return;
-    const name = e.target.closest('tr').dataset.name, q = +e.target.value;
-    await setOwned(name, q);
+    const tr = e.target.closest('tr'), name = tr.dataset.name, pi = tr.dataset.pi, n = Math.max(0, +e.target.value || 0);
+    const pr = printsOf(name).map(p => ({ ...p })), unk = unknownOf(name);
+    if (pi && pi !== 'u') pr[+pi].qty = n;
+    const q = (pi === 'u' || !pi ? n : unk) + pr.reduce((a, p) => a + p.qty, 0);
+    try {
+      if (pi && pi !== 'u') await savePrints(name, pr.filter(p => p.qty > 0));
+      await setOwned(name, q);
+    } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
     if (S.trade[name] > q) { if (q) S.trade[name] = q; else delete S.trade[name]; }
-    if (!q || S.cloud) render();
+    render();
   });
   $('#col').addEventListener('click', e => {
+    const v = e.target.closest('[data-ver]'); if (v) { e.preventDefault(); versionPicker(v.closest('tr').dataset.name); return; }
     const sb = e.target.closest('[data-show]'); if (sb) { viewCollection.show = sb.dataset.show; return render(); }
     const bk = e.target.closest('[data-back]'); if (bk) { returnLoan(bk.dataset.back).then(render); return; }
     const o = e.target.closest('[data-open]'); if (o) cardModal(o.closest('tr').dataset.name);

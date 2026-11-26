@@ -674,3 +674,13 @@ tr.muted-row td { opacity: .7; }
 .set-key.have { background: var(--good); } .set-key.other { border: 1.5px dashed var(--good); }
 .in-sets { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
 .in-sets li { padding: .15rem 0; border-bottom: 1px solid var(--line, var(--border)); }
+
+/* versioner i samlingen */
+#col tr.ver-row td { border-top-color: transparent; }
+#col .ver { margin-top: .05rem; }
+#col .ver a { text-decoration: underline dotted; }
+.vp-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); max-height: 60vh; overflow: auto; margin-top: .6rem; }
+.vp-grid li { cursor: pointer; }
+.vp-grid li:hover img { box-shadow: 0 0 0 2px var(--accent); }
+.vp-grid li.vp-off { opacity: .35; cursor: not-allowed; }
+.vp-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
