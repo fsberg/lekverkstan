@@ -441,10 +441,10 @@ async function versionPicker(name, back) {
       <button class="btn small" data-d="-1" aria-label="En färre">−</button><b class="vp-n">${cnt[k] || 0}</b><button class="btn small" data-d="1" aria-label="En till">+</button></div>`;
   };
   openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-    <p class="small" id="vpLeft"></p>
+    <p class="small" id="vpLeft"></p><p class="small muted" style="margin-top:-.5rem">Tryck på en bild för att se den stort.</p>
     <input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" style="width:100%">
     ${all.length ? `<ul class="vp-list">${all.map(p => `<li data-txt="${esc(`${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')}`.toLowerCase())}">
-        <img loading="lazy" src="${esc(p.thumb || printImg(p, 'small'))}" alt="" data-img="${esc(printImg(p))}">
+        <button class="vp-img" data-zoom="${esc(printImg(p, 'large'))}" title="Visa stor bild" aria-label="Visa stor bild"><img loading="lazy" src="${esc(printImg(p, 'normal'))}" alt=""></button>
         <div class="vp-info"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)}<div class="muted small">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div>
         <div class="vp-steps">${p.nonfoil ? step(p, false) : ''}${p.foil ? step(p, true) : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
     <div class="row" style="margin-top:.7rem">${back ? '<button class="btn small" id="vpBack">← Tillbaka</button>' : ''}<span class="spacer"></span><button class="btn primary" id="vpSave">Spara</button></div>`, box => {
@@ -461,6 +461,9 @@ async function versionPicker(name, back) {
     $('#vpQ', box).oninput = e => { const q = e.target.value.toLowerCase(); $$('.vp-list li', box).forEach(li => li.hidden = !!q && !li.dataset.txt.includes(q)); };
     if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
     box.addEventListener('click', e => {
+      // stor bild ovanpå listan, tryck var som helst för att stänga
+      const z = e.target.closest('[data-zoom]');
+      if (z) { const o = document.createElement('div'); o.className = 'vp-zoom'; o.innerHTML = `<img src="${esc(z.dataset.zoom)}" alt="">`; o.onclick = ev => { ev.stopPropagation(); o.remove(); }; box.appendChild(o); return; }
       const b = e.target.closest('[data-d]'); if (!b || b.disabled) return;
       const k = b.closest('[data-k]').dataset.k, d = +b.dataset.d;
       if (d > 0 && used() >= total) return;
