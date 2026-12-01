@@ -663,7 +663,7 @@ function viewDeck(id) {
   const commander = deck.format === 'commander';
   // fem flikar, några med underflikar
   const groups = [['Lista', [['lista', 'Lista']]], ['Förbättra', [['forbattra', 'Uppgradera'], ...(commander ? [['forslag', 'Förslag'], ['kombos', 'Kombos']] : [])]],
-    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['versioner', 'Versioner'], ['text', 'Import/Export']]]];
+    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['tokens', 'Tokens'], ['versioner', 'Versioner'], ['text', 'Import/Export']]]];
   if (!groups.some(g => g[1].some(t => t[0] === S.tab))) S.tab = 'lista';
   const cur = groups.find(g => g[1].some(t => t[0] === S.tab));
   viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
@@ -695,8 +695,9 @@ function viewDeck(id) {
     } catch (err) { deck.built = !on; render(); toast('Kunde inte spara: ' + err.message); }
   };
   $('#deckMore').onclick = () => openModal(`<div class="row"><h2 style="margin:0">${esc(deck.name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-    <div class="menu-list"><button class="btn" id="cmpDeck">⇄ Jämför med en annan lek</button><button class="btn" id="mExport">⇩ Importera / exportera</button><button class="btn danger" id="delDeck">🗑 Radera leken</button></div>`, box => {
+    <div class="menu-list"><button class="btn" id="mShare">🖼 Dela som bild</button><button class="btn" id="cmpDeck">⇄ Jämför med en annan lek</button><button class="btn" id="mExport">⇩ Importera / exportera</button><button class="btn danger" id="delDeck">🗑 Radera leken</button></div>`, box => {
     $('#cmpDeck', box).onclick = () => compareModal(deck);
+    $('#mShare', box).onclick = () => shareDeckImage(deck);
     $('#mExport', box).onclick = () => { closeModal(); S.tab = 'text'; render(); };
     $('#delDeck', box).onclick = () => delDeck();
   });
@@ -710,7 +711,7 @@ function viewDeck(id) {
     S.tab = b.dataset.next; render();
   });
   const tab = $('#tab');
-  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText })[S.tab](deck, tab);
+  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText, tokens: tabTokens })[S.tab](deck, tab);
 }
 
 // --- Lista ---
@@ -1420,6 +1421,42 @@ function tabCombos(deck, tab) {
   });
 }
 
+// --- Tokens: vilka tokens och emblem leken skapar (Scryfalls all_parts) ---
+const tokenCache = {};
+async function deckTokens(deck) {
+  const names = [...new Set(deck.cards.filter(c => c.board === 'main' || c.board === 'commander').map(c => c.name))].sort();
+  const key = names.join('|');
+  if (tokenCache[deck.id]?.key === key) return tokenCache[deck.id].list;
+  const found = {};
+  for (let i = 0; i < names.length; i += 75) {
+    const r = await fetch('https://api.scryfall.com/cards/collection', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ identifiers: names.slice(i, i + 75).map(name => ({ name })) }) });
+    if (!r.ok) throw new Error(r.status + ' från Scryfall');
+    for (const c of (await r.json()).data || []) for (const p of c.all_parts || []) {
+      if (p.component !== 'token' || p.name === c.name) continue;
+      const k = p.name + '|' + (p.type_line || '');
+      (found[k] = found[k] || { name: p.name, type: p.type_line || '', id: p.id, from: [] }).from.push(c.name);
+    }
+    if (i + 75 < names.length) await new Promise(r => setTimeout(r, 110));
+  }
+  const list = Object.values(found).sort((a, b) => (/Emblem/.test(a.type) - /Emblem/.test(b.type)) || a.name.localeCompare(b.name));
+  tokenCache[deck.id] = { key, list };
+  return list;
+}
+function tabTokens(deck, tab) {
+  if (!deck.cards.some(c => c.board === 'main' || c.board === 'commander')) { tab.innerHTML = '<div class="card empty">Lägg in kort i leken först.</div>'; return; }
+  tab.innerHTML = '<div class="card"><p class="muted">Letar tokens…</p></div>';
+  deckTokens(deck).then(list => {
+    const img = t => printImg(t, 'normal');
+    tab.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Tokens och emblem</h2><span class="spacer"></span>${list.length ? '<button class="btn small" id="tkPrint">🖨 Skriv ut proxies</button>' : ''}</div>
+      <p class="small">${list.length ? `Leken kan skapa <b>${list.length}</b> olika ${list.length === 1 ? 'token' : 'tokens'}. Plocka fram dem innan ni spelar.` : 'Inga kort i leken skapar tokens eller emblem.'}</p>
+      ${list.length ? `<ul class="token-grid">${list.map(t => `<li><button class="vp-img" data-zoom="${esc(printImg(t, 'large'))}" title="Visa stor bild"><img loading="lazy" src="${esc(img(t))}" alt="${esc(t.name)}"></button>
+        <b>${esc(t.name)}</b><div class="muted small">${esc(t.type)}</div><div class="small">från ${t.from.map(n => `<span data-img="${esc(S.cards[n]?.image || '')}">${esc(n)}</span>`).join(', ')}</div></li>`).join('')}</ul>` : ''}
+      <p class="muted small">Från Scryfall. Kort som skapar tokens utan att Scryfall känner till dem, till exempel med kopior av andra kort, syns inte.</p></div>`;
+    if ($('#tkPrint', tab)) $('#tkPrint', tab).onclick = () => printProxies(list.map(t => ({ name: t.name, img: printImg(t, 'large') })));
+    tab.onclick = e => { const z = e.target.closest('[data-zoom]'); if (!z) return; const o = document.createElement('div'); o.className = 'vp-zoom'; o.innerHTML = `<img src="${esc(z.dataset.zoom)}" alt="">`; o.onclick = () => o.remove(); document.body.appendChild(o); };
+  }, err => { tab.innerHTML = `<div class="card empty">Kunde inte hämta tokens: ${esc(err.message)}</div>`; });
+}
+
 // --- Versioner ---
 const cardKey = c => c.board + '|' + c.name;
 function diffCards(from, to) {
@@ -1747,8 +1784,40 @@ function viewCollection() {
     pr.forEach((p, i) => { if (p.qty > 0) vrows.push({ n, p, i, qty: p.qty, val: (p.eur ?? (p.foil ? c?.eur_foil : null) ?? c?.eur ?? 0) * p.qty }); });
     if (unk || !pr.length) vrows.push({ n, p: null, i: 'u', qty: unk, val: (c?.eur || 0) * unk });
   }
+  // filter: färg och typ gäller kortet, foil/språk/set gäller varje version
+  const F = viewCollection.f = viewCollection.f || { col: [], type: [], ver: '', lang: '', set: '' };
+  const nF = F.col.length + F.type.length + !!F.ver + !!F.lang + !!F.set;
+  const setsHere = [...new Set(vrows.map(r => r.p?.set).filter(Boolean))].sort();
+  const langsHere = [...new Set(vrows.filter(r => r.p).map(r => r.p.lang || 'en'))].sort((a, b) => langName(a).localeCompare(langName(b), 'sv'));
+  const cardOk = n => {
+    const c = S.cards[n]; if (!c) return !F.col.length && !F.type.length;
+    const cols = c.colors || [];
+    if (F.col.length && !F.col.some(k => k === 'C' ? !cols.length : k === 'M' ? cols.length > 1 : cols.includes(k))) return false;
+    if (F.type.length && !F.type.some(t => (c.type_line || '').split(' // ')[0].includes(t))) return false;
+    return true;
+  };
+  const rowOk = r => {
+    if (F.ver === 'foil' && !r.p?.foil) return false;
+    if (F.ver === 'vanlig' && (!r.p || r.p.foil)) return false;
+    if (F.ver === 'utan' && r.p) return false;
+    if (F.lang && (!r.p || (r.p.lang || 'en') !== F.lang)) return false;
+    if (F.set && r.p?.set !== F.set) return false;
+    return true;
+  };
+  if (nF) { const keep = vrows.filter(r => cardOk(r.n) && rowOk(r)); vrows.length = 0; vrows.push(...keep); }
   if (sortBy === 'varde') vrows.sort((a, b) => b.val - a.val);
   if (sortBy === 'antal') vrows.sort((a, b) => b.qty - a.qty);
+  if (sortBy === 'set') vrows.sort((a, b) => (a.p ? 0 : 1) - (b.p ? 0 : 1) || (a.p?.set || '').localeCompare(b.p?.set || '') || (parseInt(a.p?.cn) || 0) - (parseInt(b.p?.cn) || 0) || a.n.localeCompare(b.n));
+  const setName = code => { try { return ((typeof loadSets === 'function' && loadSets.list) || JSON.parse(localStorage.getItem('lv-sets') || '{}').list || []).find(s => s.code === code)?.name || ''; } catch { return ''; } };
+  const chip = (k, v, label, on) => `<button class="${on ? 'on' : ''}" data-${k}="${esc(v)}" aria-pressed="${on}">${label}</button>`;
+  const filterHtml = `<div class="col-filter" id="colF" ${viewCollection.fOpen ? '' : 'hidden'}>
+      <div class="row small"><span class="fl">Färg</span><div class="seg">${['W', 'U', 'B', 'R', 'G'].map(k => chip('fc', k, manaHtml(`{${k}}`), F.col.includes(k))).join('')}${chip('fc', 'C', 'Färglös', F.col.includes('C'))}${chip('fc', 'M', 'Flera', F.col.includes('M'))}</div></div>
+      <div class="row small"><span class="fl">Typ</span><div class="seg wrap">${[['Creature', 'Varelse'], ['Instant', 'Instant'], ['Sorcery', 'Sorcery'], ['Artifact', 'Artefakt'], ['Enchantment', 'Förtrollning'], ['Planeswalker', 'Planeswalker'], ['Land', 'Land'], ['Legendary', 'Legendarisk']].map(([v, l]) => chip('ft', v, l, F.type.includes(v))).join('')}</div></div>
+      ${S.v4 ? `<div class="row small"><span class="fl">Version</span><div class="seg">${[['', 'Alla'], ['foil', '✦ Foil'], ['vanlig', 'Vanlig'], ['utan', 'Utan version']].map(([v, l]) => chip('fv', v, l, F.ver === v)).join('')}</div></div>
+      <div class="row small"><span class="fl">Språk</span><select id="fLang"><option value="">Alla språk</option>${langsHere.map(l => `<option value="${esc(l)}" ${F.lang === l ? 'selected' : ''}>${esc(langName(l))}</option>`).join('')}</select>
+        <span class="fl">Set</span><select id="fSet"><option value="">Alla set</option>${setsHere.map(c => `<option value="${esc(c)}" ${F.set === c ? 'selected' : ''}>${esc(c.toUpperCase())}${setName(c) ? ' – ' + esc(setName(c)) : ''}</option>`).join('')}</select></div>` : ''}
+      ${nF ? `<div class="row small"><span>Visar ${new Set(vrows.map(r => r.n)).size} av ${names.length} kort</span><span class="spacer"></span><button class="btn small" id="fClear">Rensa filter</button></div>` : ''}
+    </div>`;
   const loanRows = S.loans.map(l => `<tr data-loan="${esc(l.id)}"><td><span data-img="${esc(S.cards[l.name]?.image || scryImg(l.name))}">${esc(l.name)}</span></td><td class="num">${l.qty}</td>
     <td>${esc(l.borrower)}</td><td class="small">${esc(l.lent_on)}</td><td><button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></td></tr>`).join('');
   $('#app').innerHTML = `<div id="col">
@@ -1759,11 +1828,13 @@ function viewCollection() {
         ${S.v4 && noVer.length && show !== 'lan' ? `<div class="notice small"><span><b>${noVer.length}</b> kort saknar version</span><span class="spacer"></span><button class="btn small" id="verQueue">Ange versioner</button></div>` : ''}
         <div class="row small" style="margin-bottom:.6rem">
           <div class="seg" id="colShow"><button data-show="alla" class="${show === 'alla' ? 'on' : ''}">Alla</button><button data-show="oanvanda" class="${show === 'oanvanda' ? 'on' : ''}">Används inte i någon lek (${unused})</button>${nShared ? `<button data-show="delas" class="${show === 'delas' ? 'on' : ''}" title="Kort som flera lekar behöver men där du inte har så många att alla kan vara ihopplockade samtidigt">Räcker inte till alla lekar (${nShared})</button>` : ''}${S.cloud ? `<button data-show="byte" class="${show === 'byte' ? 'on' : ''}">Till byte (${Object.keys(S.trade).length})</button>` : ''}${S.v3 ? `<button data-show="lan" class="${show === 'lan' ? 'on' : ''}">Utlånat (${S.loans.length})</button>` : ''}</div>
-          ${show !== 'lan' ? `<label>Sortera <select id="colSort">${[['namn', 'Namn'], ['varde', 'Värde'], ...(S.v4 ? [['senast', 'Senast inlagt']] : []), ['antal', 'Antal']].map(([v, l]) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>
+          ${show !== 'lan' ? `<label>Sortera <select id="colSort">${[['namn', 'Namn'], ['varde', 'Värde'], ...(S.v4 ? [['senast', 'Senast inlagt'], ['set', 'Set']] : []), ['antal', 'Antal']].map(([v, l]) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+          ${show !== 'lan' ? `<button class="btn small${nF ? ' primary' : ''}" id="fToggle" aria-expanded="${!!viewCollection.fOpen}">Filter${nF ? ` (${nF})` : ''} ${viewCollection.fOpen ? '▴' : '▾'}</button>` : ''}</div>
+        ${show !== 'lan' ? filterHtml : ''}
         ${show === 'lan' ? `${S.loans.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th>Hos</th><th>Sedan</th><th></th></tr></thead><tbody>${loanRows}</tbody></table></div>` : '<p class="muted">Inga utlånade kort.</p>'}
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
-        : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
+        : vrows.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
           ${(() => { const seen = new Set(); return vrows.map((r, k) => {
             // versioner av samma kort i följd delar Typ, I lekar och Till byte (en cell som spänner över raderna)
             const n = r.n, p = r.p, first = !seen.has(n), start = k === 0 || vrows[k - 1].n !== n; seen.add(n);
@@ -1793,6 +1864,20 @@ function viewCollection() {
   };
   hookTips($('#app'));
   if ($('#colSort')) $('#colSort').onchange = e => { viewCollection.sort = e.target.value; render(); };
+  if ($('#fToggle')) $('#fToggle').onclick = () => { viewCollection.fOpen = !viewCollection.fOpen; render(); };
+  if ($('#colF')) {
+    $('#colF').onclick = e => {
+      const b = e.target.closest('[data-fc],[data-ft],[data-fv]'); if (!b) return;
+      const tog = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+      if (b.dataset.fc != null) F.col = tog(F.col, b.dataset.fc);
+      if (b.dataset.ft != null) F.type = tog(F.type, b.dataset.ft);
+      if (b.dataset.fv != null) F.ver = b.dataset.fv;
+      render();
+    };
+    if ($('#fLang')) $('#fLang').onchange = e => { F.lang = e.target.value; render(); };
+    if ($('#fSet')) $('#fSet').onchange = e => { F.set = e.target.value; render(); };
+    if ($('#fClear')) $('#fClear').onclick = () => { viewCollection.f = null; render(); };
+  }
   if ($('#loanCard')) addCardUI($('#loanCard'), async name => {
     const to = $('#loanTo').value.trim();
     if (!to) { toast('Skriv först vem som lånar'); return; }
@@ -2262,6 +2347,137 @@ function tabBookings(ex) {
   });
 }
 
+// ---------- dela leken som bild ----------
+const loadImg = src => new Promise(res => { if (!src) return res(null); const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+async function deckImage(deck) {
+  try { await document.fonts?.load('700 40px Cinzel'); } catch {}
+  const W = 1080, pad = 56, cmd = deck.cards.filter(c => c.board === 'commander'), main = deck.cards.filter(c => c.board === 'main');
+  // grupper: befälhavare först, sedan typer
+  const groups = [];
+  if (cmd.length) groups.push(['Befälhavare', cmd]);
+  for (const t of [...TYPE_ORDER, 'Other']) { const l = main.filter(c => mainType(S.cards[c.name]) === t).sort((a, b) => a.name.localeCompare(b.name)); if (l.length) groups.push([TYPE_SV[t] || t, l]); }
+  const cols = 3, colW = (W - pad * 2 - 40) / cols, lh = 27;
+  // fördela grupperna i kolumner ungefär lika långt
+  const totalLines = groups.reduce((a, [, l]) => a + l.length + 2, 0), per = Math.ceil(totalLines / cols);
+  const colsData = [[]]; let used = 0;
+  for (const g of groups) { if (used > 0 && used + g[1].length + 2 > per && colsData.length < cols) { colsData.push([]); used = 0; } colsData.at(-1).push(g); used += g[1].length + 2; }
+  const listH = Math.max(...colsData.map(c => c.reduce((a, [, l]) => a + (l.length + 2) * lh, 0)));
+  const artH = 430, H = artH + 210 + listH + 90;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  const bg = x.createLinearGradient(0, artH, 0, H); bg.addColorStop(0, '#1d1236'); bg.addColorStop(1, '#0e0819');
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  // egen adress för ritytan, så att en tidigare cachad bild utan CORS inte används
+  const artUrl = deckArt(deck);
+  const art = await loadImg(artUrl ? artUrl + (artUrl.includes('?') ? '&' : '?') + 'cv=1' : '');
+  if (art) {
+    const r = Math.max(W / art.width, artH / art.height), w = art.width * r, h = art.height * r;
+    x.save(); x.beginPath(); x.rect(0, 0, W, artH); x.clip();
+    x.drawImage(art, (W - w) / 2, (artH - h) / 2.6, w, h);
+    x.restore();
+    const fade = x.createLinearGradient(0, artH * .35, 0, artH); fade.addColorStop(0, 'rgba(29,18,54,0)'); fade.addColorStop(1, '#1d1236');
+    x.fillStyle = fade; x.fillRect(0, 0, W, artH + 2);
+  }
+  const fit = (t, max) => { while (x.measureText(t).width > max && t.length > 3) t = t.slice(0, -2) + '…'; return t; };
+  x.fillStyle = '#f6efe2'; x.font = '700 64px Cinzel, Georgia, serif'; x.textBaseline = 'alphabetic';
+  x.fillText(fit(deck.name, W - pad * 2), pad, artH + 10);
+  const br = deck.format === 'commander' ? bracketInfo(deck) : null;
+  const sub = [FORMAT_SV[deck.format], `${deckTotal(deck)} kort`, br ? `bracket ${br.b} – ${BRACKET_SV[br.b]}` : '', `ca ${krE(deckValue(deck)).replace(/<[^>]*>/g, '')}`].filter(Boolean).join('  ·  ');
+  x.fillStyle = '#c9b8e8'; x.font = '500 30px system-ui, Segoe UI, sans-serif'; x.fillText(sub, pad, artH + 60);
+  // färger
+  const ident = new Set(deck.cards.filter(c => c.board !== 'maybe').flatMap(c => S.cards[c.name]?.color_identity || []));
+  const PIP = { W: '#f8f1d6', U: '#5aa7e8', B: '#5b5560', R: '#e0603f', G: '#4fae6a' };
+  let px = pad;
+  for (const k of WUBRG.filter(k => ident.has(k))) { x.beginPath(); x.arc(px + 18, artH + 108, 18, 0, Math.PI * 2); x.fillStyle = PIP[k]; x.fill(); x.lineWidth = 2; x.strokeStyle = 'rgba(0,0,0,.35)'; x.stroke(); px += 46; }
+  // manakurva till höger
+  const curve = Array(8).fill(0);
+  for (const c of main) { const i = S.cards[c.name]; if (i && mainType(i) !== 'Land') curve[Math.min(7, Math.round(i.cmc || 0))] += c.qty; }
+  const mx = Math.max(1, ...curve), bw = 30, cx0 = W - pad - curve.length * (bw + 8), cb = artH + 135;
+  curve.forEach((n, i) => { const h = Math.round(n / mx * 62); x.fillStyle = '#b58cf5'; x.fillRect(cx0 + i * (bw + 8), cb - h, bw, h); x.fillStyle = '#9b8bb8'; x.font = '500 18px system-ui, sans-serif'; x.textAlign = 'center'; x.fillText(i === 7 ? '7+' : String(i), cx0 + i * (bw + 8) + bw / 2, cb + 22); });
+  x.textAlign = 'left';
+  // korten
+  let y0 = artH + 210;
+  colsData.forEach((col, ci) => {
+    let y = y0; const cx = pad + ci * (colW + 20);
+    for (const [title, list] of col) {
+      x.fillStyle = '#e8b54a'; x.font = '700 21px system-ui, Segoe UI, sans-serif'; x.fillText(`${title.toUpperCase()} (${list.reduce((a, c) => a + c.qty, 0)})`, cx, y); y += lh + 4;
+      x.font = '400 22px system-ui, Segoe UI, sans-serif';
+      for (const c of list) { x.fillStyle = '#9b8bb8'; x.fillText(String(c.qty), cx, y); x.fillStyle = '#efe6f7'; x.fillText(fit(c.name, colW - 34), cx + 30, y); y += lh; }
+      y += lh - 4;
+    }
+  });
+  x.fillStyle = '#7d6c9c'; x.font = '500 22px system-ui, sans-serif'; x.fillText('Manakeep · manakeep.se', pad, H - 40);
+  return cv;
+}
+async function shareDeckImage(deck) {
+  openModal('<p class="muted">Ritar bilden…</p>');
+  const cv = await deckImage(deck);
+  let blob = null;
+  try { blob = await new Promise(r => cv.toBlob(r, 'image/png')); } catch {}
+  if (!blob) { openModal('<p>Kunde inte skapa bilden.</p><p class="row"><span class="spacer"></span><button class="btn" data-close>Stäng</button></p>'); return; }
+  const url = URL.createObjectURL(blob), file = new File([blob], (deck.name.replace(/[^\wåäöÅÄÖ -]/g, '').trim() || 'lek') + '.png', { type: 'image/png' });
+  const canShare = !!navigator.canShare?.({ files: [file] });
+  openModal(`<div class="row"><h2 style="margin:0">Dela som bild</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <img src="${url}" alt="Bild av leken" style="width:100%;border-radius:10px;margin:.6rem 0;display:block">
+    <div class="row"><span class="spacer"></span>${canShare ? '<button class="btn primary" id="shGo">Dela…</button>' : ''}<a class="btn${canShare ? '' : ' primary'}" href="${url}" download="${esc(file.name)}">⇩ Ladda ner</a></div>`, box => {
+    if ($('#shGo', box)) $('#shGo', box).onclick = () => navigator.share({ files: [file], title: deck.name }).catch(() => {});
+  });
+}
+
+// ---------- sök överallt: samling, lekar, önskelista, byten ----------
+function searchModal() {
+  openModal(`<div class="row"><h2 style="margin:0">Sök kort</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <input type="search" id="gsQ" placeholder="Kortnamn, t.ex. Sol Ring" autocomplete="off" style="width:100%;margin-top:.6rem">
+    <div id="gsRes" class="gs-res"><p class="muted small">Sök bland dina kort, lekar, önskelistan och det andra vill byta bort. Kort du inte har hittas via Scryfall.</p></div>`, box => {
+    const inp = $('#gsQ', box), res = $('#gsRes', box);
+    let t, seq = 0;
+    if (S.cloud && !S.trades) loadTrades().then(() => inp.value && run()).catch(() => {});
+    const run = async () => {
+      const q = inp.value.trim().toLowerCase(), my = ++seq;
+      if (q.length < 2) { res.innerHTML = ''; return; }
+      const local = new Set([...Object.keys(S.collection), ...S.decks.flatMap(dk => dk.cards.map(c => c.name)), ...S.wishlist.map(w => w.name), ...(S.trades || []).map(x => x.name)]);
+      let names = [...local].filter(n => n.toLowerCase().includes(q)).sort((a, b) => (b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)) || a.localeCompare(b)).slice(0, 25);
+      draw(names, []);
+      // kort man inte har: förslag från Scryfall
+      const more = await api('/api/autocomplete?q=' + encodeURIComponent(q)).catch(() => []);
+      if (my !== seq) return;
+      draw(names, more.filter(n => !local.has(n)).slice(0, 8));
+    };
+    const draw = (names, other) => {
+      const ti = tradeIndex();
+      const row = n => {
+        const have = S.collection[n] || 0, decks = S.decks.filter(dk => dk.cards.some(c => c.name === n && c.board !== 'maybe'));
+        const wish = S.wishlist.some(w => w.name === n), offers = (ti[n.toLowerCase()] || []).filter(x => x.owner !== S.profile?.id);
+        const vers = printsOf(n).filter(p => p.qty > 0);
+        const bits = [
+          have ? `<span class="good">✓ Du har ${have}</span>${vers.length ? ` <span class="muted">(${vers.map(p => `${p.qty} × ${langFlag(p.lang)}${esc(printLabel(p))}`).join(', ')})</span>` : ''}` : '<span class="muted">Har inte</span>',
+          decks.length ? `I ${decks.map(dk => `<a href="#/lek/${esc(dk.id)}" data-close>${esc(dk.name)}</a>`).join(', ')}` : '',
+          wish ? '<span>♥ På önskelistan</span>' : '',
+          offers.length ? `<span class="warn">⇄ ${offers.map(x => `${esc(x.ownerName || 'Någon')} byter ${x.qty}`).join(', ')}</span>` : '',
+        ].filter(Boolean);
+        return `<li data-gs="${esc(n)}"><img loading="lazy" src="${esc(printOf1(n) ? printImg(printOf1(n), 'small') : S.cards[n]?.thumb || scryImg(n, 'small'))}" alt=""><div><b>${esc(n)}</b><div class="small">${bits.join(' · ')}</div></div></li>`;
+      };
+      res.innerHTML = (names.length ? `<ul class="gs-list">${names.map(row).join('')}</ul>` : '<p class="muted small">Inget hos dig som matchar.</p>')
+        + (other.length ? `<h3>Andra kort</h3><ul class="gs-list">${other.map(n => `<li data-gs="${esc(n)}"><img loading="lazy" src="${esc(scryImg(n, 'small'))}" alt=""><div><b>${esc(n)}</b><div class="small muted">Har inte · tryck för att se kortet</div></div></li>`).join('')}</ul>` : '');
+    };
+    inp.oninput = () => { clearTimeout(t); t = setTimeout(run, 150); };
+    res.onclick = async e => {
+      if (e.target.closest('a')) return;
+      const li = e.target.closest('[data-gs]'); if (!li) return;
+      const n = li.dataset.gs;
+      if (!S.cards[n]) { li.style.opacity = .5; await ensureCards([n]).catch(() => {}); }
+      cardModal(n);
+    };
+    setTimeout(() => inp.focus(), 30);
+  });
+}
+$('#searchBtn')?.addEventListener('click', e => { e.stopPropagation(); searchModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || !$('#modal').hidden || document.body.classList.contains('life-on')) return;
+  e.preventDefault(); searchModal();
+});
+
 // ---------- jämför två lekar ----------
 const findDeck = id => S.decks.find(d => d.id === id) || (S.publicDecks || []).find(d => d.id === id);
 async function compareModal(deck) {
@@ -2494,16 +2710,23 @@ function viewAnalysis(sel) {
   const cmd = recBy(games, g => [...new Map(parseOpps(g.opponents).filter(o => o.cmdr).map(o => [o.cmdr.toLowerCase(), o.cmdr])).entries()]).sort((a, b) => b.n - a.n || b.pct - a.pct);
   const months = recBy(games, g => [[g.played_on.slice(0, 7), g.played_on.slice(0, 7)]]).sort((a, b) => b.label.localeCompare(a.label)).slice(0, 12);
   const perDeck = sel ? [] : recBy(games, g => [[gameKey(g), g.deck_name]]).sort((a, b) => b.n - a.n);
+  // din leks bracket (som den ser ut nu) för Commander-lekar
+  const brOf = g => { const dk = S.decks.find(x => x.id === g.deck_id); return dk && dk.format === 'commander' ? bracketInfo(dk).b : null; };
+  const byBr = sel ? [] : recBy(games, g => { const b = brOf(g); return b ? [[String(b), `${b} – ${BRACKET_SV[b]}`]] : []; }).sort((a, b) => a.label.localeCompare(b.label));
   const form = list => list.map(g => `<span class="form ${esc(g.result)}" title="${esc(g.played_on)}: ${RES_SV[g.result]}${g.opponents ? ' mot ' + esc(g.opponents) : ''}"></span>`).join('');
   const bar = p => `<div class="wbar"><div style="width:${p}%"></div></div>`;
-  const table = (rows, head) => `<div class="table-scroll"><table class="small"><thead><tr><th>${head}</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th><th style="width:30%"></th></tr></thead><tbody>
-    ${rows.map(r => `<tr class="${r.n < 3 ? 'few' : ''}"><td>${esc(r.label)}</td><td class="num">${r.n}</td><td class="num">${r.win}–${r.loss}–${r.draw}</td><td class="num"><b>${r.pct} %</b></td><td>${bar(r.pct)}</td></tr>`).join('')}</tbody></table></div>`;
+  const table = (rows, head, kind) => `<div class="table-scroll"><table class="small"><thead><tr><th>${head}</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th><th style="width:30%"></th></tr></thead><tbody>
+    ${rows.map(r => `<tr class="${r.n < 3 ? 'few' : ''}${kind ? ' clickable' : ''}" ${kind ? `data-vs="${esc(kind)}" data-who="${esc(r.label)}" title="Visa matcherna"` : ''}><td>${esc(r.label)}${kind ? ' <span class="muted">›</span>' : ''}</td><td class="num">${r.n}</td><td class="num">${r.win}–${r.loss}–${r.draw}</td><td class="num"><b>${r.pct} %</b></td><td>${bar(r.pct)}</td></tr>`).join('')}</tbody></table></div>`;
   // några meningar om det som sticker ut (minst 3 matcher)
   const tips = [], enough = opp.filter(r => r.n >= 3);
   if (enough.length >= 2) {
     const s = enough.slice().sort((a, b) => b.pct - a.pct);
     if (s[0].pct > s.at(-1).pct) tips.push(`Du vinner oftast mot <b>${esc(s[0].label)}</b> (${s[0].pct} %) och har svårast mot <b>${esc(s.at(-1).label)}</b> (${s.at(-1).pct} %).`);
   }
+  const cmdOk = cmd.filter(r => r.n >= 3);
+  if (cmdOk.length >= 2) { const s = cmdOk.slice().sort((a, b) => a.pct - b.pct); if (s[0].pct < tot.pct) tips.push(`Svårast befälhavare att möta: <b>${esc(s[0].label)}</b> (du vinner ${s[0].pct} % av ${s[0].n} matcher).`); }
+  const brOk = byBr.filter(r => r.n >= 3);
+  if (brOk.length >= 2) { const s = brOk.slice().sort((a, b) => b.pct - a.pct); if (s[0].pct > s.at(-1).pct) tips.push(`Dina lekar i bracket ${esc(s[0].label)} vinner oftast (${s[0].pct} %).`); }
   const plOk = byPl.filter(r => r.n >= 3);
   if (plOk.length >= 2) { const s = plOk.slice().sort((a, b) => b.pct - a.pct); if (s[0].pct > s.at(-1).pct) tips.push(`${sel ? 'Leken' : 'Du'} går bäst med ${esc(s[0].label.toLowerCase())} (${s[0].pct} %), sämst med ${esc(s.at(-1).label.toLowerCase())} (${s.at(-1).pct} %).`); }
   const last10 = deckRecord(asc.slice(-10));
@@ -2525,15 +2748,26 @@ function viewAnalysis(sel) {
         <div class="card"><h2>Form</h2><div class="formrow">${form(asc.slice(-30))}</div><p class="muted small">De senaste ${Math.min(30, asc.length)} matcherna, äldst till vänster. Grön vinst, röd förlust, grå oavgjort.</p></div>
         ${perDeck.length ? `<div class="card"><h2>Per lek</h2>${table(perDeck, 'Lek')}</div>` : ''}
         <div class="card"><h2>Antal spelare</h2>${table(byPl, 'Spelare')}</div>
+        ${byBr.length ? `<div class="card"><h2>Per bracket</h2>${table(byBr, 'Din leks bracket')}<p class="muted small">Bracket som leken har nu, uppskattad av Manakeep.</p></div>` : ''}
         <div class="card"><h2>Per månad</h2>${table(months, 'Månad')}</div>
       </div>
       <div class="grid" style="align-content:start">
-        <div class="card"><h2>Mot motståndare</h2>${opp.length ? table(opp, 'Motståndare') : '<p class="muted small">Skriv vilka ni spelade mot i fältet Mot när du loggar, t.ex. <i>Jonte (Atraxa), Kalle (Krenko)</i>.</p>'}</div>
-        <div class="card"><h2>Mot befälhavare</h2>${cmd.length ? table(cmd, 'Befälhavare') : '<p class="muted small">Skriv motståndarens befälhavare inom parentes, t.ex. <i>Jonte (Atraxa)</i>, så syns hur det går mot olika lekar.</p>'}</div>
+        <div class="card"><h2>Mot motståndare</h2>${opp.length ? table(opp, 'Motståndare', 'opp') : '<p class="muted small">Skriv vilka ni spelade mot i fältet Mot när du loggar, t.ex. <i>Jonte (Atraxa), Kalle (Krenko)</i>.</p>'}</div>
+        <div class="card"><h2>Mot befälhavare</h2>${cmd.length ? table(cmd, 'Befälhavare', 'cmd') : '<p class="muted small">Skriv motståndarens befälhavare inom parentes, t.ex. <i>Jonte (Atraxa)</i>, så syns hur det går mot olika lekar.</p>'}</div>
         <p class="muted small">Vinst räknas när du vann matchen. Rader med färre än 3 matcher är ljusare, de säger inte så mycket än.</p>
       </div>
     </div>`}`;
   $('#anDeck').onchange = e => { location.hash = '#/matcher/analys' + (e.target.value ? '/' + encodeURIComponent(e.target.value) : ''); };
+  // tryck på en motståndare eller befälhavare: alla matcher mot dem
+  $$('[data-vs]').forEach(tr => tr.onclick = () => {
+    const who = tr.dataset.who.toLowerCase(), byCmd = tr.dataset.vs === 'cmd';
+    const list = games.filter(g => parseOpps(g.opponents).some(o => (byCmd ? o.cmdr : o.name).toLowerCase() === who)).sort((a, b) => b.played_on.localeCompare(a.played_on));
+    const r = deckRecord(list);
+    openModal(`<div class="row"><h2 style="margin:0">Mot ${esc(tr.dataset.who)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+      <p class="small">${r.win} vinster, ${r.loss} förluster${r.draw ? `, ${r.draw} oavgjorda` : ''} av ${r.n} matcher (${r.pct} %).</p>
+      <div class="table-scroll"><table class="small"><thead><tr><th>Datum</th><th>Din lek</th><th>Resultat</th><th>Mot</th></tr></thead><tbody>
+      ${list.map(g => `<tr><td class="muted">${esc(g.played_on)}</td><td>${esc(g.deck_name || '')}</td><td><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span></td><td>${esc(g.opponents)}</td></tr>`).join('')}</tbody></table></div>`);
+  });
 }
 
 // ---------- önskelista med bevakning ----------
@@ -2647,12 +2881,12 @@ async function returnLoan(id) {
 // ---------- proxyutskrift ----------
 function printProxies(names) {
   if (!names.length) return toast('Inga kort att skriva ut');
-  const big = n => (S.cards[n]?.image || '').replace('/normal/', '/large/') || scryImg(n, 'large');
+  const big = n => typeof n === 'object' ? n.img : (S.cards[n]?.image || '').replace('/normal/', '/large/') || scryImg(n, 'large');
   const el = document.createElement('div');
   el.id = 'print';
   const pages = [];
   for (let i = 0; i < names.length; i += 9) pages.push(names.slice(i, i + 9));
-  el.innerHTML = pages.map(p => `<div class="sheet">${p.map(n => `<img src="${esc(big(n))}" alt="${esc(n)}">`).join('')}</div>`).join('');
+  el.innerHTML = pages.map(p => `<div class="sheet">${p.map(n => `<img src="${esc(big(n))}" alt="${esc(n.name || n)}">`).join('')}</div>`).join('');
   document.body.appendChild(el);
   toast(`Förbereder ${names.length} kort…`);
   const imgs = $$('img', el);
@@ -2666,6 +2900,15 @@ function printProxies(names) {
 }
 
 // ---------- skanna kort med kameran ----------
+// delar som sällan används (Regler, Set) laddas först när man öppnar dem, så att appen startar fortare
+const lazyLoaded = {};
+function lazyView(file, has, run, nav) {
+  if (has()) return run();
+  setNav(nav);
+  $('#app').innerHTML = '<div class="card empty"><p class="muted">Laddar…</p></div>';
+  const v = ($('script[src*="app.js"]')?.getAttribute('src').match(/\?v=\w+/) || [''])[0];
+  (lazyLoaded[file] = lazyLoaded[file] || loadScript(file + '.js' + v)).then(() => render(), e => { delete lazyLoaded[file]; $('#app').innerHTML = `<div class="card empty">${esc(e.message)}. <a href="javascript:location.reload()">Försök igen</a></div>`; });
+}
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Kunde inte ladda ' + src)); document.head.appendChild(s); });
 }
@@ -3543,11 +3786,11 @@ function render() {
   else if (h.startsWith('/utforska')) viewExplore(h.split('/')[2]);
   else if (h.startsWith('/matcher')) viewGames(h.split('/')[2], h.split('/')[3]);
   else if (h.startsWith('/bygg')) viewBuild();
-  else if (h.startsWith('/regler')) viewRules(h.split('/')[2]);
+  else if (h.startsWith('/regler')) lazyView('rules', () => typeof viewRules === 'function', () => viewRules(h.split('/')[2]), 'regler');
   else if (h.startsWith('/draft')) { location.replace('#/matcher/turnering'); return; }
   else if ((m = h.match(/^\/gruppkod\/([\w-]{4,20})$/))) viewJoinLink(decodeURIComponent(m[1]));
   else if (h.startsWith('/samling')) viewCollection();
-  else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) viewSets(m[1] || '');
+  else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) { const code = m[1] || ''; lazyView('sets', () => typeof viewSets === 'function', () => viewSets(code), 'set'); }
   else if (h.startsWith('/installningar')) viewSettings();
   else viewDecks();
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);

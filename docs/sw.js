@@ -1,7 +1,7 @@
 // Manakeep service worker: appen och kortbilder finns kvar utan nät.
 // Appens egna filer hämtas alltid från nätet först (så att uppdateringar syns direkt),
 // bibliotek och kortbilder tas från cachen först.
-const APP = 'lv-app-29', LIB = 'lv-lib-1', IMG = 'lv-img-1';
+const APP = 'lv-app-32', LIB = 'lv-lib-1', IMG = 'lv-img-1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'life.js', 'rules.js', 'tour.js', 'sets.js', 'start.js', 'backend.js', 'config.js', 'icon-96.png', 'favicon-32.png', 'fonts/cinzel-latin.woff2', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
@@ -40,7 +40,9 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin === location.origin) {
     if (url.pathname.includes('/api/')) return; // lokala serverns api
-    e.respondWith(networkFirst(req));
+    // filer med versionsnummer (?v=…) ändras aldrig: ta dem direkt ur cachen, det gör starten snabb
+    if (url.searchParams.has('v')) e.respondWith(cacheFirst(req, APP));
+    else e.respondWith(networkFirst(req));
   } else if (url.hostname === 'cdn.jsdelivr.net') {
     e.respondWith(cacheFirst(req, LIB));
   } else if (url.hostname === 'cards.scryfall.io') {

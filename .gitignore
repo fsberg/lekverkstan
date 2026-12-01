@@ -1,3 +1,4 @@
 
 data/
 tools/cloudflared.exe
+tests/node_modules/

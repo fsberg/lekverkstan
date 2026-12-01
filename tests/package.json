@@ -1,0 +1,7 @@
+{
+  "name": "manakeep-tests",
+  "private": true,
+  "description": "Tester för Manakeep i jsdom. Kör: npm test",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "jsdom": "^26.1.0" }
+}

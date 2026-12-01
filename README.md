@@ -12,3 +12,13 @@ Starta med `start.cmd` och öppna sedan http://localhost:8793/. Servern lyssnar 
 - **Svenska Magic:** länk, och kortnamnet kopieras
 
 Data sparas i `data/`: lekar, samling och cachar.
+
+## Tester
+
+Testerna kör appen i jsdom med påhittad data, så de rör aldrig den riktiga databasen.
+
+```
+cd tests
+npm install   # första gången
+npm test      # eller: node run.js -v för alla detaljer
+```
