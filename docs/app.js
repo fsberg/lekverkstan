@@ -104,6 +104,8 @@ function colValue(name) {
 const printImg = (p, size = 'normal') => p?.id ? `https://cards.scryfall.io/${size}/front/${p.id[0]}/${p.id[1]}/${p.id}.jpg` : '';
 // bilden som visas för ett kort i samlingen: första angivna utgåvan, annars standardbilden
 const printOf1 = name => printsOf(name).find(p => p.id);
+// det k:te exemplaret av ett kort man äger (versionerna i tur och ordning, efter antal)
+const printFor = (name, k) => { const l = printsOf(name).filter(p => p.id).flatMap(p => Array(p.qty).fill(p)); return l.length ? l[k % l.length] : null; };
 const ownImg = name => printImg(printsOf(name).find(p => p.id)) || S.cards[name]?.image || '';
 const printLabel = p => `${p.foil ? '✦ foil ' : ''}${(p.set || '').toUpperCase()}${p.cn ? ' #' + p.cn : ''}${p.lang && p.lang !== 'en' ? ' · ' + langName(p.lang).toLowerCase() : ''}`;
 // språk på kort: Scryfalls kod → landsflagga och namn
@@ -1035,10 +1037,12 @@ function tabHand(deck, tab) {
         </div>
         ${st.bottom ? `<p class="warn small" style="margin:.6rem 0 0">Klicka på ${st.bottom} kort som ska läggas längst ner i leken (London-mulligan).</p>` : ''}
         ${cmd.length ? `<p class="muted small">I kommandozonen: ${cmd.map(c => esc(c.name)).join(', ')}</p>` : ''}
-        <div class="hand">${st.hand.map((n, i) => {
-          const c = S.cards[n];
-          return `<figure data-i="${i}" class="${st.bottom ? 'pickable' : ''}">${c?.thumb ? `<img src="${esc(c.thumb)}" alt="${esc(n)}" data-img="${esc(c.image)}">` : `<div class="noimg">${esc(n)}</div>`}</figure>`;
-        }).join('')}</div>
+        <div class="hand">${(() => { const seen = {}; return st.hand.map((n, i) => {
+          // visa de versioner man äger; flera av samma kort får olika versioner om man har det
+          const c = S.cards[n], p = printFor(n, seen[n] = (seen[n] ?? -1) + 1);
+          const src = p ? printImg(p, 'normal') : c?.thumb, big = p ? printImg(p, 'large') : c?.image;
+          return `<figure data-i="${i}" class="${st.bottom ? 'pickable' : ''}">${src ? `<img src="${esc(src)}" alt="${esc(n)}" title="${esc(n + (p ? ' · ' + printLabel(p) : ''))}" data-img="${esc(big)}">` : `<div class="noimg">${esc(n)}</div>`}</figure>`;
+        }).join(''); })()}</div>
         <p class="muted small">${deck.format === 'commander' ? 'I Commander är första mulligan gratis: du drar 7 nya och lägger inget kort under.' : 'London-mulligan: dra 7 nya och lägg lika många kort under som antal mulligans.'}</p>
       </div>
       <div class="grid" style="align-content:start">
@@ -1307,7 +1311,12 @@ function goldPlay(deck, st, el) {
   }
   const ready = x => x.t < g.turn || !x.tapped;
   const avail = g.lands.filter(ready).length + g.board.reduce((a, b) => a + (b.t < g.turn || !isSick(S.cards[b.n]) ? manaOf(S.cards[b.n]) : 0), 0);
-  const left = avail - g.used, fig = (n, attrs = '') => { const c = S.cards[n]; return `<figure ${attrs}>${c?.thumb ? `<img src="${esc(c.thumb)}" alt="${esc(n)}" data-img="${esc(c.image)}">` : `<div class="noimg">${esc(n)}</div>`}</figure>`; };
+  const left = avail - g.used, seen = {}, fig = (n, attrs = '') => {
+    // ägda versioner, flera av samma kort får olika versioner
+    const c = S.cards[n], p = printFor(n, seen[n] = (seen[n] ?? -1) + 1);
+    const src = p ? printImg(p, 'normal') : c?.thumb, big = p ? printImg(p, 'large') : c?.image;
+    return `<figure ${attrs}>${src ? `<img src="${esc(src)}" alt="${esc(n)}" title="${esc(n + (p ? ' · ' + printLabel(p) : ''))}" data-img="${esc(big)}">` : `<div class="noimg">${esc(n)}</div>`}</figure>`;
+  };
   el.innerHTML = `<div class="row"><h2 style="margin:0">Tur ${g.turn}</h2><span class="spacer"></span><span>Mana kvar <b>${left}</b> av ${avail}</span><span class="muted small">${g.lands.length} länder · ${g.lib.length} kort i leken</span></div>
     <div class="row" style="margin:.5rem 0"><button class="btn primary small" id="gNext" ${g.turn >= 20 ? 'disabled' : ''}>Nästa tur ▶</button>${cmd.map((c, i) => `<button class="btn small" data-gcmd="${i}" ${g.cmdOut[i] ? 'disabled' : ''}>★ ${esc(c.name)} (${(S.cards[c.name]?.cmc || 0) + 2 * g.casts[i]})</button>`).join('')}<button class="btn small" id="gStop">Avsluta</button></div>
     <h3>Handen <span class="muted small">(tryck för att spela)</span></h3><div class="hand">${g.hand.map((n, i) => fig(n, `data-gh="${i}" class="pickable"`)).join('') || '<p class="muted small">Tom hand.</p>'}</div>
