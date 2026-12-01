@@ -773,3 +773,8 @@ tr.muted-row td { opacity: .7; }
   body.life-on .bottom-nav { display: none; }
   .toast { bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
+
+#col tr.grp > td:not([rowspan]), #col tr.ver-row:not(.gend) > td { border-bottom-color: transparent; }
+#col td[rowspan] { vertical-align: middle; }
+.clist .own { width: 2.9rem; flex: none; }
+.clist li > span[style*="1.05rem"] { width: 2.9rem !important; flex: none; }

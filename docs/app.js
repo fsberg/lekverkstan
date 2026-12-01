@@ -1764,13 +1764,18 @@ function viewCollection() {
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
         : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
-          ${(() => { const seen = new Set(); return vrows.map(r => { const n = r.n, p = r.p, first = !seen.has(n); seen.add(n); return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${first ? '' : 'ver-row'}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
+          ${(() => { const seen = new Set(); return vrows.map((r, k) => {
+            // versioner av samma kort i följd delar Typ, I lekar och Till byte (en cell som spänner över raderna)
+            const n = r.n, p = r.p, first = !seen.has(n), start = k === 0 || vrows[k - 1].n !== n; seen.add(n);
+            let span = 1; if (start) while (vrows[k + span]?.n === n) span++;
+            const rs = span > 1 ? ` rowspan="${span}"` : '';
+            return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${start ? '' : 'ver-row'}${span > 1 ? ' grp' : ''}${!start && vrows[k + 1]?.n !== n ? ' gend' : ''}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
               <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
-            <td class="muted small hide-m">${first ? esc((S.cards[n]?.type_line || '').split(' — ')[0]) : ''}</td>
-            <td class="small muted">${first && used[n] ? esc([...used[n]].join(', ')) : ''}${first && shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>
+            ${start ? `<td class="muted small hide-m"${rs}>${esc((S.cards[n]?.type_line || '').split(' — ')[0])}</td>
+            <td class="small muted"${rs}>${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
             <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
-            ${S.cloud ? `<td class="num">${first ? `<input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade>` : ''}</td>` : ''}</tr>`; }).join(''); })()}
+            ${S.cloud && start ? `<td class="num"${rs}><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade title="Gäller kortet, alla versioner tillsammans" aria-label="Till byte"></td>` : ''}</tr>`; }).join(''); })()}
           </tbody></table></div>` : `<div class="empty">${names.length ? 'Inga kort med det filtret.' : 'Samlingen är tom. Bocka i kort i dina lekar, sök ovan, eller klistra in en lista till höger.'}</div>`}
       </div>
       <div class="grid" style="align-content:start">
@@ -1805,6 +1810,7 @@ function viewCollection() {
         if (n && !S.profile.name) toast('Sätt ditt namn under Inställningar så att andra ser vem som har kortet', 4000);
       } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
       e.target.value = n;
+      $$('#col tr').forEach(tr => { if (tr.dataset.name === name) { const t = $('[data-trade]', tr); if (t) t.value = n; } });
       return;
     }
     if (!e.target.matches('[data-qty]')) return;
