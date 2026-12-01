@@ -13,13 +13,13 @@ Object.assign(S, { trade: {}, games: [], profile: { name: '' }, cloud: false, tr
 Object.assign(S, { wishlist: [], loans: [], v3: false, rate: 11.5, combos: {}, offline: false });
 Object.assign(S, { colmeta: {}, v4: false, bookings: null, v6: false, v7: false, events: null, valueLog: null });
 try { S.group = localStorage.getItem('lv-group') || 'typ'; } catch {}
-// ungefärligt värde i kronor från Scryfalls europris (Cardmarket, billigaste utgåvan).
-// Svenska butiker tar i snitt ca 30 % mer för samma utgåva (jämfört mot Alara), så det är standard.
+// ungefärligt värde i kronor från Scryfalls europris (Cardmarket, billigaste versionen).
+// Svenska butiker tar i snitt ca 30 % mer för samma version (jämfört mot Alara), så det är standard.
 const MARKUP = 1.3;
 try { S.priceLevel = localStorage.getItem('lv-price') === 'cm' ? 'cm' : 'butik'; } catch { S.priceLevel = 'butik'; }
 const sek = e => e * S.rate * (S.priceLevel === 'cm' ? 1 : MARKUP);
 const krE = e => e == null ? '–' : (e > 0 && sek(e) < 1 ? '<1' : Math.round(sek(e)).toLocaleString('sv-SE')) + ' kr';
-const priceWhat = () => S.priceLevel === 'cm' ? 'Cardmarket-pris, billigaste utgåvan' : 'ungefärligt svenskt butikspris (Cardmarket + 30 %)';
+const priceWhat = () => S.priceLevel === 'cm' ? 'Cardmarket-pris, billigaste versionen' : 'ungefärligt svenskt butikspris (Cardmarket + 30 %)';
 const lentQty = name => S.loans.filter(l => l.name === name).reduce((a, l) => a + l.qty, 0);
 
 const BASICS = new Set(['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes', 'Snow-Covered Plains', 'Snow-Covered Island', 'Snow-Covered Swamp', 'Snow-Covered Mountain', 'Snow-Covered Forest']);
@@ -77,7 +77,7 @@ async function savePrints(name, prints) {
   (S.colmeta[name] = S.colmeta[name] || { added: Date.now() }).prints = r.prints || prints;
 }
 const printsOf = name => S.colmeta[name]?.prints || [];
-// värdet för ett antal ex: dina angivna utgåvor först (foil, specialutgåvor), resten till billigaste utgåvan
+// värdet för ett antal ex: dina angivna utgåvor först (foil, specialutgåvor), resten till billigaste versionen
 function cardVal(name, qty) {
   const c = S.cards[name];
   let v = 0, left = qty, any = c?.eur != null;
@@ -93,7 +93,7 @@ const ownPrinted = (name, qty) => printsOf(name).some(p => p.eur != null) && car
 const foilQty = name => printsOf(name).filter(p => p.foil).reduce((a, p) => a + p.qty, 0);
 // ex utan angiven utgåva
 const unknownOf = name => Math.max(0, (S.collection[name] || 0) - printsOf(name).reduce((a, p) => a + p.qty, 0));
-// värde för det man äger: angivna utgåvor med sina priser, resten till billigaste utgåvan
+// värde för det man äger: angivna utgåvor med sina priser, resten till billigaste versionen
 function colValue(name) {
   const c = S.cards[name], q = S.collection[name] || 0;
   let v = 0, n = 0;
@@ -221,8 +221,12 @@ function bracketInfo(deck) {
   if (extra.length >= 2) { b = Math.max(b, 3); why.push(`${extra.length} kort med extra turer`); }
   if (gc.length > 3) { b = 4; }
   if (mld.length) { b = 4; why.push('massförstörelse av länder'); }
-  if (two?.length) { b = 4; why.push(`${two.length} kombo${two.length > 1 ? 's' : ''} med bara två kort`); }
-  return { b, gc, mld, extra, two, why };
+  // tvåkortskombos: billiga (kan vinna tidigt) ger bracket 4, dyrare är ok i bracket 3
+  const cost = x => x.uses.reduce((a, n) => a + (S.cards[n]?.cmc ?? 3), 0);
+  const early = two ? two.filter(x => cost(x) <= 6) : [], late = two ? two.filter(x => cost(x) > 6) : [];
+  if (early.length) { b = 4; why.push(`${early.length} billig${early.length > 1 ? 'a' : ''} kombo${early.length > 1 ? 's' : ''} med bara två kort (kan vinna tidigt)`); }
+  if (late.length) { b = Math.max(b, 3); why.push(`${late.length} dyrare kombo${late.length > 1 ? 's' : ''} med två kort (ok i bracket 3)`); }
+  return { b, gc, mld, extra, two, early, late, why };
 }
 
 function missingCards(deck, includeMaybe = false) {
@@ -345,92 +349,98 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
 function cardModal(name, deck) {
   const c = S.cards[name];
   const entry = deck && deck.cards.find(x => x.name === name);
+  const have = S.collection[name] || 0, prints = have ? printsOf(name).filter(p => p.qty > 0) : [], unk = unknownOf(name);
+  const main = prints.find(p => p.id), img = main ? printImg(main) : c?.image;
+  const legal = (f, v) => v === 'legal' ? `<span class="pill good">${f} ✓</span>` : v === 'banned' ? `<span class="pill bad">${f}: bannad</span>` : v === 'restricted' ? `<span class="pill warn">${f}: begränsad</span>` : v ? `<span class="pill">${f}: ej tillåten</span>` : '';
+  const loans = S.v3 ? S.loans.filter(l => l.name === name) : [];
   openModal(`
-    <div class="card-detail">
-      ${(() => {
-        // har man angett utgåvor visas den man äger, med små bilder för att byta mellan dem
-        const own = S.collection[name] ? printsOf(name).filter((p, i, a) => p.id && a.findIndex(x => x.id === p.id) === i) : [];
-        const main = own.length ? printImg(own[0]) : c?.image;
-        return `<div>${main ? `<img id="cdImg" src="${esc(main)}" alt="${esc(name)}">` : '<div class="empty">Ingen bild</div>'}
-          ${own.length > 1 || (own.length && c?.image) ? `<div class="row small" style="margin-top:.4rem;flex-wrap:wrap">${own.map(p => `<img src="${esc(printImg(p, 'small'))}" data-swap="${esc(printImg(p))}" alt="${esc(printLabel(p))}" title="${esc(printLabel(p))}" style="width:46px;border-radius:3px;cursor:pointer">`).join('')}${c?.image ? `<img src="${esc(c.thumb || c.image)}" data-swap="${esc(c.image)}" title="Billigaste utgåvan" alt="" style="width:46px;border-radius:3px;cursor:pointer;opacity:.6">` : ''}</div>` : ''}
-          ${own.length ? `<div class="muted small">${esc(printLabel(own[0]))}</div>` : ''}</div>`;
-      })()}
-      <div>
-        <div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-        <p class="muted small">${esc(c?.type_line || '')} ${c ? manaHtml(c.mana_cost) : ''}</p>
+    <div class="cd-head"><h2>${esc(name)} ${c ? `<span class="cd-cost">${manaHtml(c.mana_cost)}</span>` : ''}</h2><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <div class="cd-main">
+      <div class="cd-img">${img ? `<button class="vp-img" data-zoom="${esc(main ? printImg(main, 'large') : c.image)}" title="Visa stor bild"><img id="cdImg" src="${esc(img)}" alt="${esc(name)}"></button>` : '<div class="noimg">Ingen bild</div>'}</div>
+      <div class="cd-info">
+        <p class="muted small" style="margin:0">${esc(c?.type_line || '')}</p>
         <p class="oracle">${esc(c?.oracle_text || '')}</p>
-        ${c?.id ? '<p class="small" style="margin:.2rem 0"><a href="#" id="rulGo">Regelfrågor och förtydliganden</a></p><div id="rulBox" class="small"></div>' : ''}
-        <p class="small" style="margin:.2rem 0"><a href="#" id="setsGo">Vilka set finns kortet i?</a></p><div id="setsBox" class="small"></div>
-        <p class="small">Commander: <b>${esc(c?.legalities.commander || '?')}</b> · Modern: <b>${esc(c?.legalities.modern || '?')}</b> · värde ca ${krE(c?.eur)} <span class="muted">(Cardmarket ${eur(c?.eur)})</span>
-          ${c?.game_changer ? ' · <span class="pill warn" title="Kortet finns på Wizards lista över game changers och påverkar lekens bracket">game changer</span>' : ''}</p>
-        <div class="row small">
-          <label class="own">Jag äger <input type="number" min="0" max="999" value="${S.collection[name] || 0}" id="ownQty" style="width:5rem"> ex</label>
-          ${S.v3 ? `<button class="btn small" id="toWish">${S.wishlist.some(w => w.name === name) ? '♥ På önskelistan' : '♡ Önskelista'}</button>` : ''}
-        </div>
-        ${S.v4 && S.collection[name] ? `<div class="row small" style="margin-top:.4rem">
-          <span class="muted">${printsOf(name).length ? printsOf(name).map(p => `${p.qty} × ${esc(printLabel(p))}`).join(', ') : 'Ingen utgåva angiven'} · värde ca ${krE(colValue(name))}</span>
-          <button class="btn small" id="toPrints">Utgåva / foil</button></div>` : ''}
-        ${entry ? `<h3>I leken</h3><div class="row">
-          <select id="boardSel">${['main', 'commander', 'side', 'maybe'].map(b => `<option value="${b}" ${entry.board === b ? 'selected' : ''}>${b === 'main' ? 'Huvudlek' : TYPE_SV[b] || 'Befälhavare'}</option>`).join('')}</select>
-          <input type="number" id="deckQty" min="1" max="99" value="${entry.qty}" style="width:5rem"> ex
-          ${c?.eur != null && sek(c.eur) >= 10 ? '<button class="btn small" id="cheapGo" title="Billigare kort som gör samma sak">Billigare alternativ</button>' : ''}
-          <label class="small">Roll <select id="catSel"><option value="">Automatisk${(r => r.length ? ` (${r.join(', ')})` : '')(rolesOf({ name }))}</option>${[...ROLE_ORDER, 'Länder'].map(r => `<option ${entry.cat === r ? 'selected' : ''}>${r}</option>`).join('')}<option value="none" ${entry.cat === 'none' ? 'selected' : ''}>Ingen roll</option></select></label>
-        </div>` : ''}
-        ${S.v3 ? `<h3>Utlånat</h3>
-          ${S.loans.filter(l => l.name === name).map(l => `<div class="row small">↗ ${l.qty} ex hos <b>${esc(l.borrower)}</b> sedan ${esc(l.lent_on)} <button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></div>`).join('')}
-          <div class="row small"><input type="text" id="loanTo" placeholder="Låna ut till…" maxlength="60" style="flex:1"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"><button class="btn small" id="loanGo">Låna ut</button></div>` : ''}
-        <div class="links" style="margin-top:1rem">${buyLinks(name)}${c?.scryfall ? `<a href="${esc(c.scryfall)}" target="_blank" rel="noopener">Scryfall</a>` : ''}</div>
+        <div class="cd-facts">${legal('Commander', c?.legalities.commander)}${legal('Modern', c?.legalities.modern)}${c?.game_changer ? '<span class="pill warn" title="Kortet finns på Wizards lista över game changers och påverkar lekens bracket">game changer</span>' : ''}</div>
+        <p class="small" style="margin:.5rem 0 0"><b>${krE(c?.eur)}</b> per kort <span class="muted">· Cardmarket ${eur(c?.eur)}</span></p>
       </div>
-    </div>`, box => {
-    $('#ownQty', box).addEventListener('change', async e => { await setOwned(name, +e.target.value); render(); });
+    </div>
+    <section class="cd-box">
+      <div class="row"><h3>Din samling</h3><span class="spacer"></span>${have ? `<span class="small">totalt ca <b>${krE(colValue(name))}</b></span>` : ''}</div>
+      <div class="row"><span>Du äger</span><span class="stepper"><button class="btn small" data-own="-1" aria-label="En färre" ${have ? '' : 'disabled'}>−</button><input type="number" min="0" max="999" value="${have}" id="ownQty" aria-label="Antal"><button class="btn small" data-own="1" aria-label="En till">+</button></span><span>ex</span></div>
+      ${S.v4 && have ? `<ul class="cd-vers">${prints.map(p => `<li ${p.id ? `data-swap="${esc(printImg(p))}" data-big="${esc(printImg(p, 'large'))}" title="Visa den här versionen"` : ''}>${p.id ? `<img src="${esc(printImg(p, 'small'))}" alt="">` : ''}<span>${langFlag(p.lang)}<span class="${p.foil ? 'foil' : ''}">${esc(printLabel(p))}</span></span><span class="spacer"></span><b>${p.qty} ex</b></li>`).join('')}${unk ? `<li class="muted"><span>utan version</span><span class="spacer"></span><b>${unk} ex</b></li>` : ''}</ul>
+        <button class="btn small${unk ? ' primary' : ''}" id="toPrints">${prints.length ? 'Ändra versioner' : 'Välj versioner'}</button>` : ''}
+      <div class="row" style="margin-top:.6rem">${S.v3 ? `<button class="btn small" id="toWish">${S.wishlist.some(w => w.name === name) ? '♥ På önskelistan' : '♡ Önskelista'}</button>` : ''}${S.v3 && have ? '<button class="btn small" id="loanOpen">↗ Låna ut…</button>' : ''}</div>
+      ${loans.map(l => `<div class="row small">↗ ${l.qty} ex hos <b>${esc(l.borrower)}</b> sedan ${esc(l.lent_on)} <button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></div>`).join('')}
+      ${S.v3 ? `<div class="row small" id="loanForm" hidden><input type="text" id="loanTo" placeholder="Vem lånar?" maxlength="60" style="flex:1;min-width:0"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem" aria-label="Antal"><button class="btn small" id="loanGo">Låna ut</button></div>` : ''}
+    </section>
+    ${entry ? `<section class="cd-box"><h3>I leken</h3><div class="row">
+      <select id="boardSel">${['main', 'commander', 'side', 'maybe'].map(b => `<option value="${b}" ${entry.board === b ? 'selected' : ''}>${b === 'main' ? 'Huvudlek' : TYPE_SV[b] || 'Befälhavare'}</option>`).join('')}</select>
+      <input type="number" id="deckQty" min="1" max="99" value="${entry.qty}" style="width:5rem" aria-label="Antal i leken"> ex
+      <label class="small">Roll <select id="catSel"><option value="">Automatisk${(r => r.length ? ` (${r.join(', ')})` : '')(rolesOf({ name }))}</option>${[...ROLE_ORDER, 'Länder'].map(r => `<option ${entry.cat === r ? 'selected' : ''}>${r}</option>`).join('')}<option value="none" ${entry.cat === 'none' ? 'selected' : ''}>Ingen roll</option></select></label>
+      ${c?.eur != null && sek(c.eur) >= 10 ? '<button class="btn small" id="cheapGo" title="Billigare kort som gör samma sak">Billigare alternativ</button>' : ''}
+    </div></section>` : ''}
+    <div class="cd-more">${c?.id ? '<button class="btn small" id="rulGo" aria-expanded="false">▸ Regelfrågor</button>' : ''}<button class="btn small" id="setsGo" aria-expanded="false">▸ Vilka set finns kortet i?</button></div>
+    <div id="rulBox" class="small"></div><div id="setsBox" class="small"></div>
+    <div class="links" style="margin-top:.8rem">${buyLinks(name)}${c?.scryfall ? `<a href="${esc(c.scryfall)}" target="_blank" rel="noopener">Scryfall</a>` : ''}</div>`, box => {
+    box.classList.add('cd');
+    const reopen = () => { render(); cardModal(name, deck); };
+    $('#ownQty', box).addEventListener('change', async e => { await setOwned(name, Math.max(0, +e.target.value || 0)); reopen(); });
     if (entry) {
       $('#boardSel', box).addEventListener('change', e => { entry.board = e.target.value; saveDeckSoon(deck); render(); });
       $('#deckQty', box).addEventListener('change', e => { entry.qty = Math.max(1, +e.target.value || 1); saveDeckSoon(deck); render(); });
       $('#catSel', box).addEventListener('change', e => { if (e.target.value) entry.cat = e.target.value; else delete entry.cat; saveDeckSoon(deck); render(); });
       if ($('#cheapGo', box)) $('#cheapGo', box).onclick = () => cheaperModal(name, deck);
     }
-    if ($('#toWish', box)) $('#toWish', box).onclick = async () => { await addToWishlist(name); closeModal(); render(); };
-    if ($('#rulGo', box)) $('#rulGo', box).onclick = async e => {
-      e.preventDefault();
-      const el = $('#rulBox', box); el.innerHTML = '<p class="muted">Hämtar…</p>';
-      try {
-        const r = await api('/api/rulings?id=' + c.id);
-        el.innerHTML = r.length ? r.map(x => `<p style="margin:.3rem 0"><span class="muted">${esc(x.date)}</span> ${esc(x.text)}</p>`).join('') : '<p class="muted">Inga förtydliganden för det här kortet.</p>';
-      } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
+    if ($('#toWish', box)) $('#toWish', box).onclick = async () => { await addToWishlist(name); reopen(); };
+    if ($('#loanOpen', box)) $('#loanOpen', box).onclick = () => { $('#loanForm', box).hidden = false; $('#loanTo', box).focus(); };
+    // fäll ut / ihop: regelfrågor och set hämtas första gången
+    const toggle = (btn, el, load) => {
+      btn.onclick = async () => {
+        const open = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', open); btn.textContent = (open ? '▾' : '▸') + btn.textContent.slice(1);
+        el.hidden = !open; if (open && !el.dataset.done) { el.dataset.done = 1; el.innerHTML = '<p class="muted">Hämtar…</p>'; try { el.innerHTML = await load(); } catch (err) { delete el.dataset.done; el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; } }
+      };
     };
-    box.addEventListener('click', e => { const t = e.target.closest('[data-swap]'); if (t) $('#cdImg', box).src = t.dataset.swap; });
+    if ($('#rulGo', box)) toggle($('#rulGo', box), $('#rulBox', box), async () => {
+      const r = await api('/api/rulings?id=' + c.id);
+      return r.length ? r.map(x => `<p style="margin:.3rem 0"><span class="muted">${esc(x.date)}</span> ${esc(x.text)}</p>`).join('') : '<p class="muted">Inga förtydliganden för det här kortet.</p>';
+    });
     // alla set där kortet getts ut, nyaste först, med länk till setet
-    $('#setsGo', box).onclick = async e => {
-      e.preventDefault();
-      const el = $('#setsBox', box); el.innerHTML = '<p class="muted">Hämtar…</p>';
-      try {
-        const all = await api('/api/prints?name=' + encodeURIComponent(name)), mine = new Set(printsOf(name).map(p => p.id));
-        const sets = [];
-        for (let p of all.slice().sort((a, b) => (b.released || '').localeCompare(a.released || ''))) {
-          let s = sets.find(x => x.set === p.set);
-          if (!s) sets.push(s = { set: p.set, name: p.set_name, released: p.released, prints: [] });
-          const same = s.prints.find(x => x.cn === p.cn);
-          if (!same) s.prints.push(p);
-          else if (mine.has(p.id) || (p.lang === 'en' && same.lang !== 'en')) { if (mine.has(same.id)) p = { ...p, mineToo: true }; s.prints[s.prints.indexOf(same)] = p; }
-        }
-        el.innerHTML = sets.length ? `<p class="muted" style="margin:.3rem 0">Finns i ${sets.length} set:</p><ul class="in-sets">${sets.map(s => {
-          const lo = Math.min(...s.prints.map(p => p.eur ?? p.eur_foil ?? Infinity));
-          return `<li><a href="#/set/${esc(s.set)}" data-close><b>${esc(s.set.toUpperCase())}</b> ${esc(s.name)}</a> <span class="muted">${esc((s.released || '').slice(0, 4))} · ${s.prints.map(p => `<span data-img="${esc(printImg(p))}" title="${esc(p.extra.join(', '))}">#${esc(p.cn)}${langFlag(p.lang)}${mine.has(p.id) || p.mineToo ? ' <b class="good">✓</b>' : ''}</span>`).join(', ')}${lo < Infinity ? ' · ' + krE(lo) : ''}</span></li>`;
-        }).join('')}</ul>` : '<p class="muted">Hittade inga utgåvor.</p>';
-      } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
-    };
+    toggle($('#setsGo', box), $('#setsBox', box), async () => {
+      const all = await api('/api/prints?name=' + encodeURIComponent(name)), mine = new Set(printsOf(name).map(p => p.id));
+      const sets = [];
+      for (let p of all.slice().sort((a, b) => (b.released || '').localeCompare(a.released || ''))) {
+        let s = sets.find(x => x.set === p.set);
+        if (!s) sets.push(s = { set: p.set, name: p.set_name, released: p.released, prints: [] });
+        const same = s.prints.find(x => x.cn === p.cn);
+        if (!same) s.prints.push(p);
+        else if (mine.has(p.id) || (p.lang === 'en' && same.lang !== 'en')) { if (mine.has(same.id)) p = { ...p, mineToo: true }; s.prints[s.prints.indexOf(same)] = p; }
+      }
+      return sets.length ? `<p class="muted" style="margin:.3rem 0">Finns i ${sets.length} set:</p><ul class="in-sets">${sets.map(s => {
+        const lo = Math.min(...s.prints.map(p => p.eur ?? p.eur_foil ?? Infinity));
+        return `<li><a href="#/set/${esc(s.set)}" data-close><b>${esc(s.set.toUpperCase())}</b> ${esc(s.name)}</a> <span class="muted">${esc((s.released || '').slice(0, 4))} · ${s.prints.map(p => `<span data-img="${esc(printImg(p))}" title="${esc(p.extra.join(', '))}">#${esc(p.cn)}${langFlag(p.lang)}${mine.has(p.id) || p.mineToo ? ' <b class="good">✓</b>' : ''}</span>`).join(', ')}${lo < Infinity ? ' · ' + krE(lo) : ''}</span></li>`;
+      }).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>';
+    });
     if ($('#toPrints', box)) $('#toPrints', box).onclick = () => versionPicker(name, () => cardModal(name, deck));
     if ($('#loanGo', box)) $('#loanGo', box).onclick = async () => {
       const borrower = $('#loanTo', box).value.trim();
       if (!borrower) return toast('Skriv vem som lånar kortet');
-      await addLoan(name, +$('#loanQty', box).value || 1, borrower); cardModal(name, deck); render();
+      await addLoan(name, +$('#loanQty', box).value || 1, borrower); reopen();
     };
-    box.addEventListener('click', async e => { const b = e.target.closest('[data-back]'); if (b) { await returnLoan(b.dataset.back); cardModal(name, deck); render(); } });
+    box.addEventListener('click', async e => {
+      const st = e.target.closest('[data-own]');
+      if (st) { const q = Math.max(0, have + +st.dataset.own); $('#ownQty', box).value = q; await setOwned(name, q); return reopen(); }
+      const v = e.target.closest('[data-swap]');
+      if (v) { $('#cdImg', box).src = v.dataset.swap; $('.cd-img [data-zoom]', box).dataset.zoom = v.dataset.big; $$('.cd-vers li', box).forEach(li => li.classList.toggle('on', li === v)); return; }
+      const z = e.target.closest('[data-zoom]');
+      if (z) { const o = document.createElement('div'); o.className = 'vp-zoom'; o.innerHTML = `<img src="${esc(z.dataset.zoom)}" alt="">`; o.onclick = ev => { ev.stopPropagation(); o.remove(); }; box.appendChild(o); return; }
+      const b = e.target.closest('[data-back]'); if (b) { await returnLoan(b.dataset.back); reopen(); }
+    });
   });
 }
 
 // fördela sina ex på versioner: − / + per version (vanlig och foil), aldrig fler än man har
-async function versionPicker(name, back) {
+async function versionPicker(name, back, queue) {
   const total = S.collection[name] || 0;
   if (!total) { toast('Lägg först till kortet i samlingen'); return; }
   openModal('<p class="muted">Hämtar versioner…</p>');
@@ -463,7 +473,7 @@ async function versionPicker(name, back) {
         <button class="vp-img" data-zoom="${esc(printImg(p, 'large'))}" title="Visa stor bild" aria-label="Visa stor bild"><img loading="lazy" src="${esc(printImg(p, 'normal'))}" alt=""></button>
         <div class="vp-info"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)} ${langFlag(p.lang)}<div class="muted small">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div>
         <div class="vp-steps">${p.nonfoil ? step(p, false) : ''}${p.foil ? step(p, true) : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
-    <div class="row" style="margin-top:.7rem">${back ? '<button class="btn small" id="vpBack">← Tillbaka</button>' : ''}<span class="spacer"></span><button class="btn primary" id="vpSave">Spara</button></div>`, box => {
+    <div class="row" style="margin-top:.7rem">${back ? '<button class="btn small" id="vpBack">← Tillbaka</button>' : ''}${queue ? `<span class="muted small">Kort ${queue.pos}</span><button class="btn small" id="vpSkip">Hoppa över</button>` : ''}<span class="spacer"></span><button class="btn primary" id="vpSave">${queue && !queue.last ? 'Spara och nästa' : 'Spara'}</button></div>`, box => {
     const refresh = () => {
       const left = total - used();
       $('#vpLeft', box).innerHTML = `Du har <b>${total} ex</b>. ${left > 0 ? `<b>${left}</b> av dem har ingen version än.` : '<span class="good">Alla har en version.</span>'}`;
@@ -482,6 +492,7 @@ async function versionPicker(name, back) {
     $('#vpQ', box).oninput = filter;
     if ($('#vpLang', box)) $('#vpLang', box).onchange = e => { lang = e.target.value; filter(); };
     if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
+    if ($('#vpSkip', box)) $('#vpSkip', box).onclick = queue.next;
     box.addEventListener('click', e => {
       // stor bild ovanpå listan, tryck var som helst för att stänga
       const z = e.target.closest('[data-zoom]');
@@ -499,64 +510,11 @@ async function versionPicker(name, back) {
       }
       try { await savePrints(name, next); } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); return; }
       toast('Versionerna sparade'); render();
-      if (back) back(); else closeModal();
+      if (queue) queue.next(); else if (back) back(); else closeModal();
     };
   });
 }
 
-// välj utgåva och foil för exemplaren man äger (äldre ruta, ersatt av versionPicker)
-async function printsModal(name, back) {
-  const total = S.collection[name] || 0;
-  let list = printsOf(name).map(p => ({ ...p }));
-  openModal(`<p class="muted">Hämtar utgåvor…</p>`);
-  let all = [];
-  try { all = await api('/api/prints?name=' + encodeURIComponent(name)); } catch (e) { toast('Kunde inte hämta utgåvor: ' + e.message, 4000); }
-  const byId = Object.fromEntries(all.map(p => [p.id, p]));
-  const priceOf = (p, foil) => foil ? p.eur_foil : p.eur;
-  const draw = () => {
-    const used = list.reduce((a, p) => a + p.qty, 0), c = S.cards[name];
-    openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-      <p class="small muted">Du äger ${total} ex. Ange vilka utgåvor och vilka som är foil, så räknas värdet på just dem. Exemplar utan angiven utgåva värderas till billigaste utgåvan (${krE(c?.eur)}).</p>
-      ${list.length ? `<table><tbody>${list.map((p, i) => `<tr><td><img src="${esc(printImg(p, 'small'))}" alt="" style="width:40px;border-radius:3px;vertical-align:middle;margin-right:.4rem" data-img="${esc(printImg(p))}">${esc(printLabel(p))}<div class="muted small">${esc(byId[p.id]?.set_name || '')}${byId[p.id]?.extra?.length ? ' · ' + esc(byId[p.id].extra.join(', ')) : ''}</div></td>
-        <td class="num small">${krE(p.eur)}/st</td><td class="num"><input type="number" min="0" max="${total}" value="${p.qty}" data-pq="${i}" style="width:4rem"></td></tr>`).join('')}</tbody></table>` : ''}
-      <p class="small">${used < total ? `${total - used} ex utan angiven utgåva.` : '<span class="good">Alla ex har en utgåva.</span>'}</p>
-      ${used < total ? `<h3>Lägg till</h3>
-        ${all.length > 12 ? '<p><input type="search" id="prFind" placeholder="Filtrera utgåvor, t.ex. MH2 eller borderless…" style="width:100%"></p>' : ''}
-        <p><select id="prSet" style="width:100%">${all.map(p => `<option value="${p.id}">${esc(p.set.toUpperCase())} #${esc(p.cn)} – ${esc(p.set_name)}${p.extra.length ? ' (' + esc(p.extra.join(', ')) + ')' : ''} · ${p.eur != null ? krE(p.eur) : '–'}${p.eur_foil != null ? ' / foil ' + krE(p.eur_foil) : ''}</option>`).join('')}</select></p>
-        <img id="prPrev" alt="" style="width:146px;border-radius:7px;display:block;margin:0 auto .5rem">
-        <div class="row"><label class="small"><input type="checkbox" id="prFoil"> Foil</label><input type="number" id="prQty" min="1" max="${total - used}" value="1" style="width:4rem"> ex
-          <span class="spacer"></span><button class="btn primary small" id="prAdd" ${all.length ? '' : 'disabled'}>Lägg till</button></div>` : ''}
-      <div class="row" style="margin-top:1rem">${back ? '<button class="btn small" id="prBack">← Tillbaka</button>' : ''}<span class="spacer"></span><button class="btn primary" id="prSave">Spara</button></div>`, box => {
-      const sel = $('#prSet', box);
-      const syncFoil = () => { const p = byId[sel.value]; if (!p) return; if ($('#prPrev', box)) $('#prPrev', box).src = p.thumb || printImg(p, 'small'); const f = $('#prFoil', box); f.disabled = !(p.foil && p.nonfoil); f.checked = p.foil && !p.nonfoil ? true : p.nonfoil && !p.foil ? false : f.checked; };
-      if (sel) { sel.onchange = syncFoil; syncFoil(); }
-      if ($('#prFind', box)) $('#prFind', box).oninput = e => {
-        const q = e.target.value.toLowerCase();
-        let first = null;
-        for (const o of sel.options) { o.hidden = !!q && !o.textContent.toLowerCase().includes(q); if (!o.hidden && !first) first = o; }
-        if (first && sel.selectedOptions[0]?.hidden) { sel.value = first.value; syncFoil(); }
-      };
-      box.onchange = e => { // onchange, inte addEventListener: rutan ritas om i samma element
-        const q = e.target.closest('[data-pq]'); if (!q) return;
-        const i = +q.dataset.pq, others = list.reduce((a, p, j) => a + (j === i ? 0 : p.qty), 0);
-        list[i].qty = Math.max(0, Math.min(total - others, +q.value || 0));
-        list = list.filter(p => p.qty > 0); draw();
-      };
-      if ($('#prAdd', box)) $('#prAdd', box).onclick = () => {
-        const p = byId[sel.value], foil = $('#prFoil', box).checked, qty = Math.max(1, Math.min(total - used, +$('#prQty', box).value || 1));
-        const same = list.find(x => x.id === p.id && x.foil === foil);
-        if (same) same.qty += qty; else list.push({ id: p.id, set: p.set, cn: p.cn, foil, qty, eur: priceOf(p, foil) ?? null });
-        draw();
-      };
-      if ($('#prBack', box)) $('#prBack', box).onclick = back;
-      $('#prSave', box).onclick = async () => {
-        try { await savePrints(name, list); toast('Sparat'); render(); back ? back() : closeModal(); }
-        catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
-      };
-    });
-  };
-  draw();
-}
 // dagsfärska priser för angivna utgåvor (bara i minnet)
 async function refreshPrintPrices() {
   if (!S.v4 || S.offline || Date.now() - (refreshPrintPrices.at || 0) < 6 * 3600e3) return;
@@ -605,6 +563,8 @@ function tidyHelp(root) {
 new MutationObserver(() => { cancelAnimationFrame(tidyHelp.raf); tidyHelp.raf = requestAnimationFrame(() => tidyHelp($('#app'))); }).observe($('#app'), { childList: true, subtree: true });
 
 function setNav(which) {
+  $$('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === which));
+  $$('#bnMore').forEach(b => b.classList.toggle('on', !['lekar', 'samling', 'set', 'matcher'].includes(which)));
   $$('.top nav a').forEach(a => {
     a.classList.toggle('on', a.dataset.nav === which);
     if (a.dataset.nav === which && window.matchMedia?.('(max-width: 720px)').matches) a.scrollIntoView?.({ inline: 'center', block: 'nearest' });
@@ -631,11 +591,11 @@ function viewDecks() {
     return `<a class="card deck-tile" href="#/lek/${d.id}">
       <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></div>
       <div class="body"><b>${esc(d.name)}</b>${d.public ? ' <span class="pill" title="Syns för andra under Utforska">publik</span>' : ''}
-        <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span><span class="pill">${deckTotal(d)} kort</span>
-        ${d.built ? '<span class="pill good" title="Korten sitter i leken">byggd</span>' : ''}<span class="pill ${miss ? 'warn' : 'good'}">${miss ? `saknar ${miss}` : 'komplett'}</span>${rec.n ? `<span class="pill" title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}
+        <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span>
+        ${d.built ? '<span class="pill good" title="Korten sitter i leken">byggd</span>' : ''}${rec.n ? `<span class="pill" title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}
         <span class="pill" title="Värde: ${priceWhat()}">${krE(deckValue(d))}</span></div>
         <div class="ownbar" title="Du äger ${Math.round(share * 100)} % av korten"><div style="width:${share * 100}%"></div></div>
-        <div class="muted small">Du äger ${Math.round(share * 100)} %</div></div></a>`;
+        <div class="small ${miss ? 'muted' : 'good'}">${miss ? `Du har ${Math.max(0, deckTotal(d) - miss)} av ${deckTotal(d)} kort` : `✓ Du har alla ${deckTotal(d)} kort`}</div></div></a>`;
   }).join('');
   app.innerHTML = `
     <div class="row"><h1>Mina lekar</h1><span class="spacer"></span>
@@ -701,9 +661,12 @@ function viewDeck(id) {
     ensureCards(missingInfo).catch(e => toast(e.message)).finally(() => { viewDeck.loading = false; render(); });
   }
   const commander = deck.format === 'commander';
-  const tabs = [['lista', 'Lista'], ...(commander ? [['forslag', 'Förslag']] : []), ['forbattra', 'Förbättra'], ['kop', 'Köpa'], ['statistik', 'Statistik'], ['provhand', 'Provhand'],
-    ...(commander ? [['kombos', 'Kombos']] : []), ['versioner', 'Versioner'], ['text', 'Import/Export']];
-  if (!tabs.some(t => t[0] === S.tab)) S.tab = 'lista';
+  // fem flikar, några med underflikar
+  const groups = [['Lista', [['lista', 'Lista']]], ['Förbättra', [['forbattra', 'Uppgradera'], ...(commander ? [['forslag', 'Förslag'], ['kombos', 'Kombos']] : [])]],
+    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['versioner', 'Versioner'], ['text', 'Import/Export']]]];
+  if (!groups.some(g => g[1].some(t => t[0] === S.tab))) S.tab = 'lista';
+  const cur = groups.find(g => g[1].some(t => t[0] === S.tab));
+  viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
   $('#app').innerHTML = `
     <div class="row">
       <a href="#/" class="icon-btn" aria-label="Tillbaka">←</a>
@@ -711,10 +674,10 @@ function viewDeck(id) {
       <select id="deckFormat"><option value="commander" ${deck.format === 'commander' ? 'selected' : ''}>Commander</option><option value="modern" ${deck.format === 'modern' ? 'selected' : ''}>Modern</option></select>
       ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Utforska för dem i dina grupper.' : 'Publika lekar syns för alla inloggade under Utforska.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
       ${S.v6 ? `<label class="small row" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
-      <button class="btn small" id="cmpDeck">Jämför</button>
-      <button class="btn danger small" id="delDeck">Radera</button>
+      <button class="btn small" id="deckMore" aria-label="Fler val" title="Jämför, exportera, radera">⋯ Mer</button>
     </div>
-    <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="tabs">${groups.map(([l, subs]) => `<button data-tab="${viewDeck.last[l] || subs[0][0]}" class="${cur[0] === l ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${cur[1].length > 1 ? `<div class="seg subtabs">${cur[1].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${S.tab === 'lista' ? nextStep(deck) : ''}
     <div id="tab"></div>`;
   $('#deckName').onchange = e => { deck.name = e.target.value.trim() || deck.name; saveDeckSoon(deck); };
@@ -731,12 +694,17 @@ function viewDeck(id) {
       toast(on ? 'Korten räknas nu som upptagna i dina andra lekar' : 'Korten räknas som lediga igen', 3000);
     } catch (err) { deck.built = !on; render(); toast('Kunde inte spara: ' + err.message); }
   };
-  $('#cmpDeck').onclick = () => compareModal(deck);
-  $('#delDeck').onclick = () => openModal(`<h2>Radera "${esc(deck.name)}"?</h2><p class="muted">Din samling påverkas inte.</p>
-    <p class="row"><span class="spacer"></span><button class="btn" data-close>Avbryt</button><button class="btn primary" id="delOk">Radera</button></p>`, box => {
+  $('#deckMore').onclick = () => openModal(`<div class="row"><h2 style="margin:0">${esc(deck.name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <div class="menu-list"><button class="btn" id="cmpDeck">⇄ Jämför med en annan lek</button><button class="btn" id="mExport">⇩ Importera / exportera</button><button class="btn danger" id="delDeck">🗑 Radera leken</button></div>`, box => {
+    $('#cmpDeck', box).onclick = () => compareModal(deck);
+    $('#mExport', box).onclick = () => { closeModal(); S.tab = 'text'; render(); };
+    $('#delDeck', box).onclick = () => delDeck();
+  });
+  const delDeck = () => openModal(`<h2>Radera "${esc(deck.name)}"?</h2><p class="muted">Din samling påverkas inte.</p>
+    <p class="row"><span class="spacer"></span><button class="btn" data-close>Avbryt</button><button class="btn danger" id="delOk">Radera</button></p>`, box => {
     $('#delOk', box).onclick = async () => { await api('/api/decks/' + deck.id, { method: 'DELETE' }); S.decks = S.decks.filter(d => d !== deck); closeModal(); location.hash = '#/'; };
   });
-  $$('.tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  $$('.tabs button, .subtabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   $$('[data-next]').forEach(b => b.onclick = () => {
     if (b.dataset.next === 'pick') return pickModal(deck);
     S.tab = b.dataset.next; render();
@@ -793,7 +761,7 @@ function cardRow(deck, c) {
     <span class="q">${c.qty}</span>
     <span class="nm ${info ? '' : 'missing'}" data-open data-img="${esc(ownImg(c.name))}">${esc(c.name)}${info?.game_changer ? ' <span class="gc" title="Game changer">GC</span>' : ''}${lentQty(c.name) ? ` <span class="lent" title="Utlånat: ${esc(S.loans.filter(l => l.name === c.name).map(l => l.borrower).join(', '))}">↗</span>` : ''}${S.taken?.[c.name] ? ` <span class="shared" title="${esc(S.taken[c.name])}">⇄</span>` : S.shared?.[c.name] ? ` <span class="shared" title="Du har ${S.shared[c.name].own} ex men ${S.shared[c.name].sum} behövs i ${esc(S.shared[c.name].decks.map(x => x.name).join(', '))}">⇄</span>` : ''}</span>
     <span class="mana">${info ? manaHtml(info.mana_cost) : ''}</span>
-    <span class="pr ${ownPrinted(c.name, c.qty) ? 'own' : ''}" title="${ownPrinted(c.name, c.qty) ? 'Räknat på dina utgåvor' : c.qty > 1 && info?.eur != null ? krE(info.eur) + '/st' : ''}">${cardVal(c.name, c.qty) != null ? krE(cardVal(c.name, c.qty)) : ''}</span>
+    <span class="pr ${ownPrinted(c.name, c.qty) ? 'own' : ''}" title="${ownPrinted(c.name, c.qty) ? 'Räknat på dina versioner' : c.qty > 1 && info?.eur != null ? krE(info.eur) + '/st' : ''}">${cardVal(c.name, c.qty) != null ? krE(cardVal(c.name, c.qty)) : ''}</span>
     <span class="acts">
       ${deck.format === 'commander' && c.board !== 'commander' && info?.commander_ok ? '<button class="icon-btn" data-act="cmd" title="Gör till befälhavare">★</button>' : ''}
       <button class="icon-btn" data-act="plus" title="En till">+</button>
@@ -856,7 +824,7 @@ function tabList(deck, tab) {
           <p style="margin:.2rem 0"><b style="font-size:1.4rem">${krE(total)}</b> <span class="muted small">hela leken</span></p>
           ${missVal ? `<p class="small" style="margin:.2rem 0">Du har kort för <b>${krE(Math.max(0, total - missVal))}</b>. Det som saknas kostar ca <b>${krE(missVal)}</b>.</p>` : ''}
           ${top.length ? `<h3>Dyraste korten</h3><table class="small"><tbody>${top.map(c => `<tr><td><span data-img="${esc(ownImg(c.name))}">${esc(c.name)}</span>${c.qty > 1 ? ` <span class="muted">${c.qty}×</span>` : ''}${S.cards[c.name]?.eur != null && sek(S.cards[c.name].eur) >= 10 ? ` <a href="#" class="muted" data-cheap="${esc(c.name)}" title="Billigare kort som gör samma sak">billigare?</a>` : ''}</td><td class="num">${krE(cardVal(c.name, c.qty))}</td></tr>`).join('')}</tbody></table>` : ''}
-          <p class="muted small">${priceWhat()[0].toUpperCase() + priceWhat().slice(1)}. Kort du äger räknas på de utgåvor du angett i samlingen, resten på billigaste utgåvan. Kanske-korten räknas inte.${noPrice ? ` ${noPrice} kort saknar pris.` : ''}</p></div>` : ''}
+          <p class="muted small">${priceWhat()[0].toUpperCase() + priceWhat().slice(1)}. Kort du äger räknas på de versioner du angett i samlingen, resten på billigaste versionen. Kanske-korten räknas inte.${noPrice ? ` ${noPrice} kort saknar pris.` : ''}</p></div>` : ''}
         <div class="card"><h2>Kontroll</h2><ul class="issues">${issues.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join('')}</ul>
           ${br ? `<h3>Bracket</h3><p style="margin:.2rem 0"><b>Ungefär ${br.b} – ${BRACKET_SV[br.b]}</b></p>
             <p class="small muted" style="margin:0">${br.why.length ? esc(br.why.join(', ')) + '.' : 'Inga game changers, kombos med två kort eller massförstörelse av länder.'}
@@ -1440,7 +1408,7 @@ function tabCombos(deck, tab) {
         <p class="muted small">Kombos där du har alla kort utom ett. Det saknade kortet är markerat.</p>
         ${data.almost.length ? data.almost.map(x => comboHtml(x, deck, true)).join('') : '<p class="muted">Inga.</p>'}</div>
     </div>
-    <p class="muted small">Från Commander Spellbook, sorterat efter hur populära kombona är. Kombos med bara två kort räknas in i lekens bracket.</p>`;
+    <p class="muted small">Från Commander Spellbook, sorterat efter hur populära kombona är. Billiga kombos med bara två kort (sammanlagt högst 6 mana) ger bracket 4, dyrare ger bracket 3.</p>`;
     $('#cRe').onclick = () => { tab.innerHTML = '<div class="card"><p class="muted">Letar kombos…</p></div>'; combosFor(deck, true).then(draw, fail); };
   };
   const fail = e => { if (tab.isConnected) tab.innerHTML = `<div class="card empty">Kunde inte hämta kombos: ${esc(e.message)}</div>`; };
@@ -1755,6 +1723,7 @@ function viewCollection() {
   }
   const total = names.reduce((a, n) => a + S.collection[n], 0);
   const value = names.reduce((a, n) => a + colValue(n), 0);
+  const noVer = names.filter(n => unknownOf(n) > 0);
   refreshPrintPrices();
   valueSnapshot();
   const used = {};
@@ -1783,20 +1752,21 @@ function viewCollection() {
   const loanRows = S.loans.map(l => `<tr data-loan="${esc(l.id)}"><td><span data-img="${esc(S.cards[l.name]?.image || scryImg(l.name))}">${esc(l.name)}</span></td><td class="num">${l.qty}</td>
     <td>${esc(l.borrower)}</td><td class="small">${esc(l.lent_on)}</td><td><button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></td></tr>`).join('');
   $('#app').innerHTML = `<div id="col">
-    <div class="row"><h1>Min samling</h1><span class="spacer"></span><span class="muted">${names.length} olika · ${total} kort · ca <b>${krE(value)}</b></span><button class="btn small" id="scanTop">📷 Skanna</button></div>
+    <div class="row"><h1>Min samling</h1><span class="spacer"></span><span class="muted">${names.length} olika · ${total} kort · ca <b>${krE(value)}</b></span><button class="btn small" id="scanTop" title="Håll upp korten framför kameran ett i taget, så läggs de till">📷 Skanna kort</button></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card">
-        <div class="row" style="margin-bottom:.6rem"><div class="add-bar" id="colAdd"></div><input type="search" id="colFilter" placeholder="Filtrera…" style="width:160px"></div>
+        <div class="row col-tools" style="margin-bottom:.6rem"><div class="add-bar" id="colAdd"></div><input type="search" id="colFilter" placeholder="Filtrera…"></div>
+        ${S.v4 && noVer.length && show !== 'lan' ? `<div class="notice small"><span><b>${noVer.length}</b> kort saknar version</span><span class="spacer"></span><button class="btn small" id="verQueue">Ange versioner</button></div>` : ''}
         <div class="row small" style="margin-bottom:.6rem">
           <div class="seg" id="colShow"><button data-show="alla" class="${show === 'alla' ? 'on' : ''}">Alla</button><button data-show="oanvanda" class="${show === 'oanvanda' ? 'on' : ''}">Används inte i någon lek (${unused})</button>${nShared ? `<button data-show="delas" class="${show === 'delas' ? 'on' : ''}" title="Kort som flera lekar behöver men där du inte har så många att alla kan vara ihopplockade samtidigt">Räcker inte till alla lekar (${nShared})</button>` : ''}${S.cloud ? `<button data-show="byte" class="${show === 'byte' ? 'on' : ''}">Till byte (${Object.keys(S.trade).length})</button>` : ''}${S.v3 ? `<button data-show="lan" class="${show === 'lan' ? 'on' : ''}">Utlånat (${S.loans.length})</button>` : ''}</div>
           ${show !== 'lan' ? `<label>Sortera <select id="colSort">${[['namn', 'Namn'], ['varde', 'Värde'], ...(S.v4 ? [['senast', 'Senast inlagt']] : []), ['antal', 'Antal']].map(([v, l]) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>
         ${show === 'lan' ? `${S.loans.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th>Hos</th><th>Sedan</th><th></th></tr></thead><tbody>${loanRows}</tbody></table></div>` : '<p class="muted">Inga utlånade kort.</p>'}
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
-        : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th>Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
+        : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
           ${(() => { const seen = new Set(); return vrows.map(r => { const n = r.n, p = r.p, first = !seen.has(n); seen.add(n); return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${first ? '' : 'ver-row'}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
-              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 ? `<a href="#" data-ver class="muted">${printsOf(n).length ? 'utgåva ej angiven – ange' : 'ange utgåva'}</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
-            <td class="muted small">${first ? esc((S.cards[n]?.type_line || '').split(' — ')[0]) : ''}</td>
+              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
+            <td class="muted small hide-m">${first ? esc((S.cards[n]?.type_line || '').split(' — ')[0]) : ''}</td>
             <td class="small muted">${first && used[n] ? esc([...used[n]].join(', ')) : ''}${first && shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
             <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
@@ -1805,15 +1775,17 @@ function viewCollection() {
       </div>
       <div class="grid" style="align-content:start">
         ${valueCard()}
-        <div class="card"><h2>Skanna kort</h2>
-          <p class="small muted">Håll upp korten framför kameran ett i taget. Appen läser namnet och lägger till kortet.</p>
-          <button class="btn primary" id="scanGo">📷 Starta kameran</button></div>
         <div class="card"><h2>Lägg till många</h2>
         <textarea id="colImp" placeholder="4 Lightning Bolt&#10;1 Sol Ring" style="min-height:160px"></textarea>
         <div class="row"><span class="spacer"></span><button class="btn primary" id="colImpGo">Lägg till i samlingen</button></div>
         <p class="muted small">Antalen läggs ovanpå det du redan har.</p></div></div>
     </div></div>`;
-  $('#scanGo').onclick = $('#scanTop').onclick = () => scanModal();
+  $('#scanTop').onclick = () => scanModal();
+  // gå igenom korten som saknar version, ett i taget
+  if ($('#verQueue')) $('#verQueue').onclick = () => {
+    const list = noVer.slice(), step = i => i >= list.length ? (closeModal(), render()) : versionPicker(list[i], null, { pos: `${i + 1} av ${list.length}`, last: i === list.length - 1, next: () => step(i + 1) });
+    step(0);
+  };
   hookTips($('#app'));
   if ($('#colSort')) $('#colSort').onchange = e => { viewCollection.sort = e.target.value; render(); };
   if ($('#loanCard')) addCardUI($('#loanCard'), async name => {
@@ -1877,9 +1849,8 @@ function viewSettings() {
   $('#app').innerHTML = `<div class="grid settings" style="max-width:640px"><h1>Inställningar</h1>
     <div class="card"><h2>Utseende</h2>
       <div class="seg" id="themeSeg" role="group" aria-label="Tema">${[['auto', 'Som telefonen'], ['light', '☀️ Ljust'], ['dark', '🌙 Mörkt']].map(([k, l]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="themes" role="group" aria-label="Färgtema">${COLOR_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}"><span class="sw" style="background:${c}"></span>${l}</button>`).join('')}</div>
-      <p class="small muted themes-label">Gillen</p>
-      <div class="themes" role="group" aria-label="Gilletema">${GUILD_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}"><span class="sw" style="background:${c}"></span>${l}</button>`).join('')}</div>
+      <p class="small themes-label">Färg: <b>${esc([...COLOR_THEMES, ...GUILD_THEMES].find(t => t[0] === themeNow())?.[1] || 'standard')}</b></p>
+      <div class="themes dots" role="group" aria-label="Färgtema">${COLOR_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}<span class="themes-sep" aria-hidden="true"></span>${GUILD_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="Gillet ${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}</div>
       <label class="chk"><input type="checkbox" id="helpAll" ${helpOpen() ? 'checked' : ''}> Visa förklaringar direkt i stället för bakom ⓘ</label></div>
     ${S.cloud ? `<div class="card"><h2>Ditt namn</h2>
       <p class="small muted">Syns för ${S.v11 ? 'dem i dina grupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren. Du är inloggad som ${esc(S.profile.email || '')}.</p>
@@ -1891,15 +1862,15 @@ function viewSettings() {
       <p class="small muted">Den som har ett kort till byte som saknas i dina lekar eller står på din önskelista får se det under Bytesförslag. Inget annat i din samling eller önskelista visas.</p>
       <label class="chk"><input type="checkbox" id="shareWants" ${S.profile.wants ? 'checked' : ''}> Visa vad jag saknar för den som har kortet till byte</label></div>` : ''}
     <div class="card"><h2>Priser</h2>
-      <p class="small muted">Priserna kommer från Cardmarket via Scryfall och gäller billigaste utgåvan, eller den utgåva du angett i samlingen, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr).
-        <b>Svensk butik</b> lägger på 30 %, ungefär vad Alara tar mer för samma utgåva. <b>Cardmarket</b> visar vad korten kostar där, utan frakt. Priserna hämtas om var tredje dag.
+      <p class="small muted">Priserna kommer från Cardmarket via Scryfall och gäller billigaste versionen, eller den version du angett i samlingen, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr).
+        <b>Svensk butik</b> lägger på 30 %, ungefär vad Alara tar mer för samma version. <b>Cardmarket</b> visar vad korten kostar där, utan frakt. Priserna hämtas om var tredje dag.
         Prislarmen syns i klockan. ${S.v7 ? `Kort du äger jämförs med värdet för en vecka sedan och måste ha stigit minst ${ALARM_MIN_KR} kr. ` : ''}Önskekort jämförs med det högsta priset sedan du senast markerade larmet som läst.
         Alara-priser hämtas från butikens öppna sidor, cachas i 6 timmar och visar bara varianter som finns i lager.</p>
       <div class="seg" id="priceSeg" role="group" aria-label="Prisnivå">${[['butik', 'Svensk butik'], ['cm', 'Cardmarket']].map(([k, l]) => `<button data-price-set="${k}" class="${S.priceLevel === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <label class="chk">Prislarm när ett kort ändras minst
         <select id="alarmSel">${[[0, 'Av'], [15, '15 %'], [25, '25 %'], [50, '50 %']].map(([v, l]) => `<option value="${v}" ${alarmPct() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="card"><h2>Säkerhetskopia</h2>
-      <p class="small muted">Ladda ner lekar, samling, utgåvor, önskelista, utlånat och spellogg som en fil. Spara den i molnet eller på datorn. Inläsning lägger bara till det som saknas, inget tas bort.</p>
+      <p class="small muted">Ladda ner lekar, samling, versioner, önskelista, utlånat och spellogg som en fil. Spara den i molnet eller på datorn. Inläsning lägger bara till det som saknas, inget tas bort.</p>
       <div class="row"><button class="btn" id="bkDown">⬇ Ladda ner</button><label class="btn">⬆ Läs in fil<input type="file" id="bkFile" accept=".json,application/json" hidden></label></div>
       <p class="small muted" style="margin-bottom:0">${backupAt ? `Senast nedladdad ${new Date(backupAt).toLocaleDateString('sv-SE')}.` : 'Ingen kopia nedladdad från den här enheten än.'}</p></div>
     <div class="card"><h2>Installera som app</h2>
@@ -2079,7 +2050,7 @@ function ownedShare(d) {
 }
 function deckArt(d) {
   const c = d.cards.find(x => x.board === 'commander') || d.cards.find(x => x.board === 'main' && mainType(S.cards[x.name]) !== 'Land');
-  return c && S.cards[c.name]?.image;
+  return c && (S.cards[c.name]?.image || '').replace('/normal/', '/art_crop/');
 }
 
 function viewExplore(sub) {
@@ -2133,7 +2104,7 @@ function viewExplore(sub) {
         ${S.v4 ? `<td>${b ? `<span class="pill ${b.status === 'accepted' ? 'good' : ''}">${BOOK_SV[b.status]}</span>` : `<button class="btn small" data-book="${i}">Boka</button>`}</td>` : ''}</tr>`;
       }).join('')}</tbody></table></div>`
       : `<p class="muted">${S.trades.length ? 'Inga träffar med de filtren.' : 'Ingen har markerat kort till byte än.'}</p>`}
-    <p class="muted small">Priset är ungefärligt för billigaste utgåvan, ✦ betyder att ägaren har foil. ${S.v4 ? 'Boka ett kort så ser ägaren det under Bokningar och kan svara. ' : ''}Du har ${mine} olika kort markerade till byte. Markera dina under <a href="#/samling">Samling</a>, och sätt ditt namn under <a href="#/installningar">Inställningar</a> så att andra ser vem du är.</p></div>`;
+    <p class="muted small">Priset är ungefärligt för billigaste versionen, ✦ betyder att ägaren har foil. ${S.v4 ? 'Boka ett kort så ser ägaren det under Bokningar och kan svara. ' : ''}Du har ${mine} olika kort markerade till byte. Markera dina under <a href="#/samling">Samling</a>, och sätt ditt namn under <a href="#/installningar">Inställningar</a> så att andra ser vem du är.</p></div>`;
   $('#onlyNeed').onchange = e => { opt.onlyNeed = e.target.checked; render(); };
   $('#tq').oninput = e => { opt.q = e.target.value; clearTimeout(viewExplore.t); viewExplore.t = setTimeout(() => { render(); const i = $('#tq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   ex.addEventListener('click', e => { const b = e.target.closest('[data-book]'); if (b) bookModal(rows[+b.dataset.book]); });
@@ -2798,7 +2769,7 @@ function scanModal() {
       hitShown = true; navigator.vibrate?.(40);
       $('#scHit', box).innerHTML = `<div class="row" style="margin-top:.6rem">${card.thumb ? `<img src="${esc(card.thumb)}" alt="" style="width:90px;border-radius:5px">` : ''}
         <div><b>${esc(card.name)}</b><div class="small muted">Du har ${S.collection[card.name] || 0} · ca ${krE(card.eur)}</div>
-        <div class="row" style="margin-top:.4rem"><button class="btn primary" id="scAdd">+1</button>${S.v4 && card.print ? `<button class="btn" id="scFoil" title="Som foil, utgåva ${esc(card.print.set.toUpperCase())} – går att ändra i samlingen">+1 foil</button>` : ''}<button class="btn small" id="scWrong">Fel kort</button><button class="btn small" id="scSkip">Hoppa över</button></div></div></div>`;
+        <div class="row" style="margin-top:.4rem"><button class="btn primary" id="scAdd">+1</button>${S.v4 && card.print ? `<button class="btn" id="scFoil" title="Som foil, version ${esc(card.print.set.toUpperCase())} – går att ändra i samlingen">+1 foil</button>` : ''}<button class="btn small" id="scWrong">Fel kort</button><button class="btn small" id="scSkip">Hoppa över</button></div></div></div>`;
       $('#scAdd', box).onclick = () => add(card, false);
       if ($('#scFoil', box)) $('#scFoil', box).onclick = () => add(card, true);
       $('#scSkip', box).onclick = () => { lastAdd = { name: card.name, at: Date.now() }; $('#scHit', box).innerHTML = ''; hitShown = false; loop(); };
@@ -2836,816 +2807,6 @@ function scanModal() {
     $('#scAuto', box).onchange = e => { auto = e.target.checked; try { localStorage.setItem('lv-scan-auto', auto ? '1' : '0'); } catch {} loop(); };
     loop();
   });
-}
-
-// ---------- livräknare ----------
-// Lokalt: en telefon mitt på bordet. Delad (molnläge): alla ansluter med en kod och ser samma räknare.
-// Ändringar skickas som tillägg (+1, −3 …) över Supabase Realtime, så de kan komma i vilken ordning som helst.
-const LIFE_KEY = 'lv-life';
-const CID = Math.random().toString(36).slice(2, 10); // den här fliken
-function lifeState() {
-  if (!lifeState.s) { try { lifeState.s = JSON.parse(localStorage.getItem(LIFE_KEY)); } catch {} }
-  return lifeState.s;
-}
-function saveLife() { try { localStorage.setItem(LIFE_KEY, JSON.stringify(lifeState.s)); } catch {} }
-async function wakeLock(on) {
-  try {
-    if (on && !wakeLock.l && navigator.wakeLock) { wakeLock.l = await navigator.wakeLock.request('screen'); wakeLock.l.addEventListener('release', () => (wakeLock.l = null)); }
-    if (!on && wakeLock.l) { await wakeLock.l.release(); wakeLock.l = null; }
-  } catch {}
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && location.hash.startsWith('#/liv') && lifeState()?.players) wakeLock(true); });
-const isOut = (p, s) => p.life <= 0 || p.poison >= 10 || s.players.some((_, j) => (p.cmd[j] || 0) >= 21);
-const roomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
-const shared = ['setup', 'start', 'players', 'seats', 'starter', 'marks', 'tour'];
-// räknare per spelare, markörer som en spelare i taget har, och vanliga tokens
-const CTRS = [['energy', '⚡', 'Energi'], ['exp', '✦', 'Erfarenhet'], ['rad', '☢', 'Rad'], ['tax', '🔁', 'Befälhavarskatt']];
-const MARKS = [['monarch', '👑', 'Monark', 'Drar ett extra kort i slutet av sin tur. Den som gör stridsskada på monarken tar över.'], ['initiative', '🏰', 'Initiativ', 'Utforskar Undercity. Den som gör stridsskada på den som har initiativet tar över.']];
-const TOKENS = ['Treasure', 'Food', 'Clue', 'Blood', 'Soldier 1/1', 'Zombie 2/2', 'Goblin 1/1', 'Saproling 1/1', 'Spirit 1/1', 'Beast 3/3', 'Elf Warrior 1/1', 'Thopter 1/1'];
-const cleanTok = v => String(v ?? '').replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
-
-// ---- delad räknare ----
-const room = { ch: null, code: '', peers: new Map() }; // peers: annan flik -> senast hörd
-const livePeers = () => [...room.peers.values()].filter(t => Date.now() - t < 60000).length;
-function roomSend(msg) { room.ch?.send({ type: 'broadcast', event: 'm', payload: { ...msg, from: CID } }); }
-function roomJoin(code) {
-  if (!window.LV_CHANNEL) return false;
-  if (room.code === code && room.ch) return true;
-  roomLeave();
-  room.code = code; room.peers = new Map();
-  clearInterval(room.ping); room.ping = setInterval(() => { roomSend({ t: 'ping' }); updateRoomBar(); }, 20000);
-  // ny anslutning: ta emot de andras läge om någon svarar (vi kan ha missat ändringar)
-  const s = lifeState(); if (s?.players) { s.synced = false; saveLife(); }
-  room.ch = window.LV_CHANNEL('lv-life-' + code);
-  room.ch.on('broadcast', { event: 'm' }, ({ payload }) => roomMsg(payload));
-  room.ch.subscribe(st => {
-    if (st === 'SUBSCRIBED') { room.err = false; roomSend({ t: 'hello' }); }
-    else if ((st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') && !room.err) { room.err = true; toast('Kunde inte ansluta till den delade räknaren – kolla nätet', 4000); }
-    updateRoomBar();
-  });
-  return true;
-}
-function roomLeave() { clearInterval(room.ping); if (room.ch) { try { room.ch.unsubscribe(); } catch {} } room.ch = null; room.code = ''; }
-// allt som kommer från andra telefoner tvättas: rätt typer, rimliga gränser
-const num = (v, lo, hi, d = 0) => Number.isFinite(+v) ? Math.max(lo, Math.min(hi, Math.round(+v))) : d;
-function cleanShared(st) {
-  if (!st || !Array.isArray(st.players) || st.players.length < 2 || st.players.length > 6) return null;
-  const n = st.players.length;
-  const players = st.players.map((p, i) => ({
-    name: String(p?.name || `Spelare ${i + 1}`).slice(0, 20), uid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p?.uid) ? p.uid : undefined, life: num(p?.life, -999, 9999, 40), poison: num(p?.poison, 0, 99),
-    cmd: Object.fromEntries(Object.entries(p?.cmd || {}).filter(([j]) => /^\d$/.test(j) && +j < n).map(([j, v]) => [j, num(v, 0, 999)])),
-    ctr: Object.fromEntries(Object.entries(p?.ctr || {}).filter(([k]) => CTRS.some(c => c[0] === k)).map(([k, v]) => [k, num(v, 0, 999)]).filter(([, v]) => v)),
-    tok: Object.fromEntries(Object.entries(p?.tok || {}).slice(0, 12).map(([k, v]) => [cleanTok(k), num(v, 0, 999)]).filter(([k, v]) => k && v)),
-  }));
-  const marks = Object.fromEntries(MARKS.map(([k]) => [k, Number.isInteger(st.marks?.[k]) && st.marks[k] >= 0 && st.marks[k] < n ? st.marks[k] : null]));
-  const setup = { n, life: num(st.setup?.life, 1, 999, 40), names: players.map(p => p.name), deck: '', share: true };
-  const seats = Object.fromEntries(Object.entries(st.seats || {}).filter(([j]) => /^\d$/.test(j) && +j < n).map(([j, v]) => [j, String(v).slice(0, 20)]));
-  // turneringsparti: { id, r, i } följer med så att alla telefoner vet att resultatet hör till turneringen
-  const tour = st.tour && /^[0-9a-f-]{36}$/.test(st.tour.id) ? { id: st.tour.id, r: num(st.tour.r, 0, 7), i: num(st.tour.i, 0, 99) } : undefined;
-  return { setup, start: num(st.start, 0, 9e15, Date.now()), players, seats, starter: st.starter == null ? undefined : num(st.starter, 0, n - 1), marks, tour };
-}
-function applyOp(s, op) {
-  if (!op || typeof op.id !== 'string' || !['life', 'poison', 'cmd', 'ctr', 'tok', 'mark'].includes(op.k)) return false;
-  op = { id: op.id.slice(0, 40), k: op.k, p: num(op.p, 0, 5, -1), d: num(op.d, -999, 999), j: op.j == null ? undefined : num(op.j, 0, 5), n: op.k === 'tok' ? cleanTok(op.n) : undefined };
-  if ((op.k === 'tok' && !op.n) || (op.k === 'ctr' && !CTRS[op.j]) || (op.k === 'mark' && !MARKS[op.j])) return false;
-  s.applied = s.applied || [];
-  if (s.applied.includes(op.id)) return false;
-  s.applied.push(op.id); if (s.applied.length > 400) s.applied.splice(0, 100);
-  const p = s.players[op.p]; if (!p) return false;
-  if (op.k === 'life') p.life += op.d;
-  else if (op.k === 'poison') p.poison = Math.max(0, p.poison + op.d);
-  else if (op.k === 'cmd') { p.cmd[op.j] = Math.max(0, (p.cmd[op.j] || 0) + op.d); p.life -= op.d; }
-  else if (op.k === 'ctr') { const c = p.ctr = p.ctr || {}, k = CTRS[op.j][0]; c[k] = Math.max(0, (c[k] || 0) + op.d); if (!c[k]) delete c[k]; }
-  else if (op.k === 'tok') {
-    const t = p.tok = p.tok || {};
-    if (!(op.n in t) && Object.keys(t).length >= 12) return true;
-    t[op.n] = Math.max(0, (t[op.n] || 0) + op.d); if (!t[op.n]) delete t[op.n];
-  } else if (op.k === 'mark') { const m = s.marks = s.marks || {}, k = MARKS[op.j][0]; if (op.d > 0) m[k] = op.p; else if (m[k] === op.p) m[k] = null; }
-  return true;
-}
-// en ändring härifrån: gör den direkt och skicka den till de andra
-function lifeOp(p, k, d, j, n) {
-  const s = lifeState();
-  const op = { id: CID + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), p, k, d, j, n };
-  if (k === 'cmd') { const before = s.players[p].cmd[j] || 0; op.d = Math.max(0, before + d) - before; if (!op.d) return; }
-  if (k === 'ctr' && d < 0 && !s.players[p].ctr?.[CTRS[j][0]]) return;
-  if (k === 'tok') { op.n = cleanTok(n); if (!op.n || (d < 0 && !s.players[p].tok?.[op.n])) return; }
-  if (k === 'mark') op.d = s.marks?.[MARKS[j][0]] === p ? 0 : 1; // tryck igen = ta bort
-  applyOp(s, op); saveLife();
-  if (k === 'life' || k === 'cmd') lifeFx(s.room ? s.me : null, p, k === 'cmd' ? -op.d : op.d, k === 'cmd');
-  if (s.room) roomSend({ t: 'op', op });
-}
-function roomMsg(m) {
-  const s = lifeState();
-  if (!s || m.from === CID) return;
-  room.peers.set(String(m.from).slice(0, 20), Date.now());
-  if (m.t === 'ping') return updateRoomBar();
-  if (m.t === 'hello') {
-    if (s.players && s.room === room.code) roomSend({ t: 'state', to: m.from, state: Object.fromEntries(shared.map(k => [k, s[k]])), applied: s.applied || [] });
-    return updateRoomBar();
-  }
-  if (m.t === 'state' && m.to === CID) {
-    const st = cleanShared(m.state);
-    if (s.synced || !st) return;
-    // egen lek och plats behålls, startlivet följer med för Börja om
-    Object.assign(s, st, { setup: { ...st.setup, deck: s.setup?.deck || '' }, applied: (Array.isArray(m.applied) ? m.applied : []).filter(x => typeof x === 'string').slice(-400), synced: true }); clearDeltas(); saveLife();
-    if (s.me == null || !s.players[s.me]) return location.hash.startsWith('#/liv') ? render() : null;
-    return lifeRedraw();
-  }
-  if (!s.players || s.room !== room.code) return;
-  if (m.t === 'op') {
-    if (!applyOp(s, m.op)) return;
-    saveLife(); lifeRedraw();
-    if (m.op.k === 'life' || m.op.k === 'cmd') {
-      const src = Object.entries(s.seats || {}).find(([, v]) => v === String(m.from).slice(0, 20))?.[0];
-      const d = num(m.op.d, -999, 999);
-      lifeFx(src == null ? null : +src, num(m.op.p, 0, 5), m.op.k === 'cmd' ? -d : d, m.op.k === 'cmd');
-    }
-    return;
-  }
-  if (m.t === 'dice') {
-    const n = s.players.length, r = m.res || {};
-    if (!Array.isArray(r.rolls) || r.rolls.length !== n) return;
-    const rolls = r.rolls.map(x => (Array.isArray(x) ? x : []).slice(0, 10).map(v => num(v, 1, 20, 1)));
-    const win = Number.isInteger(r.win) && r.win >= 0 && r.win < n ? r.win : -1; if (win < 0 || !rolls.every(x => x.length)) return;
-    return lifeDice({ rolls, win }, m.by ? String(m.by).slice(0, 20) : '');
-  }
-  if (m.t === 'seat') {
-    const i = num(m.p, 0, 5, -1); if (!s.players[i]) return;
-    s.seats = s.seats || {}; s.seats[i] = String(m.from).slice(0, 20);
-    if (m.name && !s.players[i].uid) s.players[i].name = String(m.name).slice(0, 20);
-    saveLife(); return lifeRedraw();
-  }
-  if (m.t === 'reset') { const st = cleanShared(m.state); if (!st) return; Object.assign(s, st, { setup: { ...st.setup, deck: s.setup?.deck || '' }, applied: [] }); clearDeltas(); saveLife(); toast('Matchen började om'); return lifeRedraw(); }
-  if (m.t === 'end') return lifeFinish(m.win === 'draw' ? 'draw' : m.win == null ? null : String(num(m.win, 0, 5)), m.by ? String(m.by).slice(0, 20) : '');
-}
-// effekter i delad räknare: skada flyger från den som gör den till den som tar den, liv lyser grönt
-const fxCalm = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-function fxPulse(pl, cls) {
-  if (!pl) return;
-  pl.classList.remove('hitfx', 'healfx'); void pl.offsetWidth; pl.classList.add(cls);
-  clearTimeout(pl.fxT); pl.fxT = setTimeout(() => pl.classList.remove(cls), 900);
-}
-function fxCenter(pl) { const r = ($('.lifeval', pl) || pl).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
-function fxSparks(x, y, heal) {
-  if (fxCalm() || !document.body.animate) return;
-  for (let k = 0; k < 9; k++) {
-    const e = document.createElement('div'); e.className = 'fx-spark' + (heal ? ' heal' : '');
-    e.style.left = x + 'px'; e.style.top = y + 'px'; document.body.appendChild(e);
-    const a = (k / 9) * Math.PI * 2 + Math.random() * .5, r = 30 + Math.random() * 40;
-    e.animate([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(a) * r}px), calc(-50% + ${Math.sin(a) * r}px)) scale(.3)`, opacity: 0 }], { duration: 420 + Math.random() * 200, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => e.remove();
-  }
-}
-function fxRise(pl) {
-  if (fxCalm() || !pl.animate) return;
-  for (let k = 0; k < 6; k++) {
-    const e = document.createElement('div'); e.className = 'fx-plus'; e.textContent = k % 2 ? '✚' : '✦';
-    e.style.left = (25 + Math.random() * 50) + '%'; e.style.top = (55 + Math.random() * 25) + '%'; pl.appendChild(e);
-    e.animate([{ transform: 'translateY(0) scale(.6)', opacity: 0 }, { opacity: 1, offset: .25 }, { transform: `translateY(-${50 + Math.random() * 50}px) scale(1.1)`, opacity: 0 }], { duration: 800 + Math.random() * 400, delay: k * 70, easing: 'ease-out', fill: 'backwards' }).onfinish = () => e.remove();
-  }
-}
-let fxLive = 0;
-// ljud skapas i webbläsaren (Web Audio), inga ljudfiler. Telefonen släpper bara fram ljud efter ett tryck.
-const snd = { ctx: null, nb: null, last: {} };
-const soundOn = () => { try { return localStorage.getItem('lv-sound') !== '0'; } catch { return true; } };
-function audio() {
-  try {
-    if (!snd.ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; snd.ctx = new C(); }
-    if (snd.ctx.state === 'suspended') snd.ctx.resume().catch(() => {});
-    return snd.ctx;
-  } catch { return null; }
-}
-function sfx(kind) {
-  if (!soundOn()) return;
-  const a = audio(); if (!a) return;
-  const now = a.currentTime;
-  if (now - (snd.last[kind] ?? -1) < .06) return; snd.last[kind] = now;
-  try {
-    if (!snd.nb) { const b = a.createBuffer(1, Math.floor(a.sampleRate * .5), a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; snd.nb = b; }
-    const out = a.createGain(); out.gain.value = .55; out.connect(a.destination);
-    const env = (g, t, peak, dur) => { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + dur); };
-    const noise = (t, dur, type, f0, f1, peak, q = 1) => {
-      const n = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-      n.buffer = snd.nb; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      env(g, t, peak, dur); n.connect(f); f.connect(g); g.connect(out); n.start(t); n.stop(t + dur + .05);
-    };
-    const tone = (t, dur, type, f0, f1, peak) => {
-      const o = a.createOscillator(), g = a.createGain();
-      o.type = type; o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      env(g, t, peak, dur); o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .05);
-    };
-    if (kind === 'hit') { tone(now, .22, 'sine', 210, 55, .9); noise(now, .12, 'bandpass', 1800, 600, .45, .8); }
-    else if (kind === 'cmd') { tone(now, .32, 'sawtooth', 120, 38, .35); tone(now, .3, 'sine', 160, 45, .8); noise(now, .18, 'bandpass', 900, 300, .4, .7); }
-    else if (kind === 'heal') [523, 784, 1047, 1568].forEach((f, k) => tone(now + k * .065, .4, 'triangle', f, 0, .22));
-    else if (kind === 'whoosh') noise(now, .38, 'bandpass', 350, 2600, .3, 1.6);
-    else if (kind === 'healwhoosh') { noise(now, .35, 'bandpass', 900, 3500, .15, 2); tone(now, .35, 'sine', 600, 1200, .08); }
-  } catch {}
-}
-function lifeFx(src, to, d, cmd) {
-  if (!d || !location.hash.startsWith('#/liv')) return;
-  const tp = $(`.pl[data-p="${to}"]`), sp = src == null ? null : $(`.pl[data-p="${src}"]`);
-  const heal = d > 0;
-  const land = () => { sfx(heal ? 'heal' : cmd ? 'cmd' : 'hit'); fxPulse(tp, heal ? 'healfx' : 'hitfx'); if (heal) fxRise(tp); else if (tp) { const c = fxCenter(tp); fxSparks(c.x, c.y, false); } };
-  // till sig själv, okänd källa eller lugnt läge: bara effekten på spelaren
-  if (!tp || !sp || sp === tp || fxCalm() || !document.body.animate || fxLive > 8) return land();
-  const a = fxCenter(sp), b = fxCenter(tp);
-  const bolt = document.createElement('div'); bolt.className = 'fx-bolt' + (heal ? ' heal' : cmd ? ' cmd' : '');
-  document.body.appendChild(bolt); fxLive++; sfx(heal ? 'healwhoosh' : 'whoosh');
-  // båge: kontrollpunkt vinkelrätt mot linjen
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, bend = Math.min(120, len * .35) * (Math.random() < .5 ? -1 : 1);
-  const cx = (a.x + b.x) / 2 - (dy / len) * bend, cy = (a.y + b.y) / 2 + (dx / len) * bend;
-  const frames = Array.from({ length: 13 }, (_, k) => { const t = k / 12, u = 1 - t; const x = u * u * a.x + 2 * u * t * cx + t * t * b.x, y = u * u * a.y + 2 * u * t * cy + t * t * b.y; return { transform: `translate(${x}px, ${y}px) scale(${.7 + Math.sin(t * Math.PI) * .6})` }; });
-  const done = () => { bolt.remove(); fxLive--; land(); };
-  const an = bolt.animate(frames, { duration: Math.min(650, 300 + len * .6), easing: 'cubic-bezier(.4,0,.7,1)' });
-  an.onfinish = done; an.oncancel = () => { bolt.remove(); fxLive--; };
-}
-// summan av livändringar i rad visas en liten stund, nollas efter 5 s utan nya ändringar
-const lifeDelta = {};
-function paintDelta(i) {
-  const el = $(`.pl[data-p="${i}"] .ldelta`), x = lifeDelta[i]; if (!el) return;
-  el.hidden = !x; if (!x) return;
-  el.textContent = x.sum > 0 ? '+' + x.sum : x.sum < 0 ? '−' + -x.sum : '±0';
-  el.className = 'ldelta ' + (x.sum < 0 ? 'neg' : 'pos');
-  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
-}
-function showDelta(i, d) {
-  const x = lifeDelta[i] = lifeDelta[i] || { sum: 0 };
-  x.sum += d; clearTimeout(x.t);
-  x.t = setTimeout(() => { delete lifeDelta[i]; paintDelta(i); }, 5000);
-  paintDelta(i);
-}
-function clearDeltas() { for (const k in lifeDelta) { clearTimeout(lifeDelta[k].t); delete lifeDelta[k]; } }
-function updateRoomBar() { const el = $('#lPeers'); if (el) el.textContent = room.err ? 'ingen anslutning' : livePeers() ? `${livePeers() + 1} anslutna` : 'väntar på de andra…'; }
-// rita om bara siffrorna, så att pågående tryck inte avbryts
-function lifeRedraw() {
-  const s = lifeState();
-  if (!location.hash.startsWith('#/liv') || !s?.players || !$('.life')) return;
-  if ($$('.pl').length !== s.players.length) return render();
-  s.players.forEach((p, i) => {
-    const pl = $(`.pl[data-p="${i}"]`); if (!pl) return;
-    const old = +$('.lifeval', pl).textContent;
-    if (old !== p.life) showDelta(i, p.life - old);
-    $('.lifeval', pl).textContent = p.life;
-    $('.pname', pl).textContent = p.name;
-    $('.extra', pl).innerHTML = lifeExtra(p, s);
-    pl.classList.toggle('out', isOut(p, s));
-  });
-  if (!$('#modal').hidden && $('.modal-box').dataset.lifeMore != null) lifeMore(+$('.modal-box').dataset.lifeMore);
-}
-const lifeExtra = (p, s) => `${s.starter != null && s.players[s.starter] === p ? '<span title="Slog högst och börjar">🎲 börjar</span>' : ''}${MARKS.map(([k, ic, l]) => s.marks?.[k] != null && s.players[s.marks[k]] === p ? `<span title="${l}">${ic} ${l.toLowerCase()}</span>` : '').join('')}${p.poison ? `<span title="Gift">☠ ${p.poison}</span>` : ''}${CTRS.map(([k, ic, l]) => p.ctr?.[k] ? `<span title="${l}">${ic} ${k === 'tax' ? '+' + p.ctr[k] * 2 : p.ctr[k]}</span>` : '').join('')}${Object.entries(p.tok || {}).map(([t, v]) => `<span title="Tokens">◆ ${esc(t.replace(/ \d+\/\d+$/, ''))} ${v}</span>`).join('')}${s.players.map((_, j) => p.cmd[j] ? `<span title="Befälhavarskada från ${esc(s.players[j].name)}">⚔ ${esc(s.players[j].name.slice(0, 8))} ${p.cmd[j]}</span>` : '').join('')}`;
-
-function viewLife(code) {
-  setNav('matcher');
-  let s = lifeState();
-  // anslut till en delad räknare via länk eller kod
-  if (code && (!s || s.room !== code)) {
-    if (!window.LV_CHANNEL) { $('#app').innerHTML = '<div class="card empty">Delad livräknare kräver molnversionen och inloggning.</div>'; return; }
-    lifeState.s = s = { room: code, synced: false, me: null, myDeck: s?.myDeck || s?.setup?.deck || '' };
-    saveLife();
-  }
-  if (s?.room) roomJoin(s.room);
-  if (s?.room && !s.players) {
-    document.body.classList.remove('life-on');
-    $('#app').innerHTML = `<div class="card" style="max-width:520px;margin:0 auto"><h1>Ansluter till ${esc(s.room)}…</h1>
-      <p class="muted">Väntar på att någon vid bordet skickar räknaren. Den som startade matchen behöver ha appen öppen.</p>
-      <button class="btn" id="lQuit">Avbryt</button></div>`;
-    clearTimeout(viewLife.t); viewLife.t = setTimeout(() => { if (!lifeState()?.players && room.ch) roomSend({ t: 'hello' }); }, 3000);
-    $('#lQuit').onclick = () => { roomLeave(); lifeState.s = { setup: s.setup }; saveLife(); location.hash = '#/matcher'; };
-    return;
-  }
-  // turneringsparti: platsen väljs automatiskt efter kontot
-  if (s?.room && s.players && s.tour && (s.me == null || !s.players[s.me])) {
-    const i = s.players.findIndex(p => p.uid && p.uid === S.profile?.id);
-    if (i >= 0) { s.me = i; s.myDeck = ''; s.seats = { ...(s.seats || {}), [i]: CID }; saveLife(); roomSend({ t: 'seat', p: i, name: '' }); }
-  }
-  // välj vilken spelare man är (delad räknare)
-  if (s?.room && s.players && (s.me == null || !s.players[s.me])) {
-    document.body.classList.remove('life-on');
-    const taken = s.seats || {};
-    $('#app').innerHTML = `<div class="card" style="max-width:520px;margin:0 auto"><h1>Vem är du?</h1>
-      <div class="grid">${s.players.map((p, i) => `<button class="btn ${p.uid && p.uid === S.profile?.id ? 'primary' : ''}" data-seat="${i}">${esc(p.name)}${p.uid && p.uid === S.profile?.id ? ' (du)' : ''}${taken[i] && taken[i] !== CID ? ' <span class="muted small">(vald av någon)</span>' : ''}</button>`).join('')}</div>
-      <p><label class="small">Ditt namn<br><input type="text" id="lMyName" maxlength="20" placeholder="Lämna tomt för att behålla" style="width:100%" value="${esc(S.profile?.name || '')}"></label></p>
-      <p><label class="small">Min lek (för spelloggen)<br><select id="lDeck" style="width:100%"><option value="">Logga inte matchen</option>${S.decks.map(d => `<option value="${d.id}" ${d.id === (s.myDeck || lastDeckId()) ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></p></div>`;
-    $('#app').onclick = e => {
-      const b = e.target.closest('[data-seat]'); if (!b) return;
-      $('#app').onclick = null;
-      const i = +b.dataset.seat, name = $('#lMyName').value.trim();
-      s.me = i; s.myDeck = $('#lDeck').value; s.seats = { ...(s.seats || {}), [i]: CID };
-      const nm = s.players[i].uid ? '' : name; // användarnamn ändras inte
-      if (nm) s.players[i].name = nm;
-      saveLife(); roomSend({ t: 'seat', p: i, name: nm }); render();
-    };
-    return;
-  }
-  if (!s || !s.players) {
-    document.body.classList.remove('life-on');
-    const last = s?.setup || { n: 4, life: 40, names: ['Jag', '', '', '', '', ''], deck: S.decks[0]?.id || '' };
-    $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('liv')}<div class="card" style="max-width:520px">
-      <p class="row"><label class="small">Spelare<br><select id="lN">${[2, 3, 4, 5, 6].map(n => `<option ${n === last.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label class="small">Startliv<br><select id="lL">${[40, 30, 25, 20].map(n => `<option ${n === last.life ? 'selected' : ''}>${n}</option>`).join('')}</select></label></p>
-      <div id="lNames"></div>
-      <p><label class="small">Min lek (för spelloggen)<br><select id="lDeck" style="width:100%"><option value="">Logga inte matchen</option>${S.decks.map(d => `<option value="${d.id}" ${d.id === last.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></p>
-      ${window.LV_CHANNEL ? `<p><label class="small"><input type="checkbox" id="lShare" ${last.share ? 'checked' : ''}> Dela räknaren – alla vid bordet ser och ändrar den i sina egna telefoner</label></p>` : ''}
-      <p class="row"><span class="spacer"></span><button class="btn primary" id="lGo">Starta</button></p>
-      ${window.LV_CHANNEL ? `<h3>Gå med i någon annans räknare</h3><div class="row"><input type="text" id="lCode" maxlength="6" placeholder="Kod, t.ex. K7Q2XM" style="text-transform:uppercase;width:9rem"><button class="btn" id="lJoin">Gå med</button></div>` : ''}
-      <p class="muted small">Skärmen hålls tänd medan räknaren är öppen. Tryck på ⋯ för gift, befälhavarskada, monark, räknare och tokens. Allt sparas i telefonen om sidan laddas om.</p></div>`;
-    // inloggad: spelarna väljs bland användarna, så att matchen loggas hos alla
-    const users = useUsers() ? [...S.users.filter(u => u.id !== S.profile.id), { id: S.profile.id, name: S.profile.name || 'Jag' }].sort((a, b) => a.name.localeCompare(b.name, 'sv')) : null;
-    const pick = k => last.uids?.[k] ?? (k === 0 ? S.profile.id : '');
-    const names = () => {
-      const n = +$('#lN').value;
-      $('#lNames').innerHTML = users ? `${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}</select></p>`).join('')}
-        ${S.profile.name ? '' : '<p class="small" style="color:var(--bad)">Skriv ditt namn under <a href="#/installningar">Inställningar</a> först.</p>'}
-        <p class="muted small">Bara de som har ett konto med namn i Manakeep går att välja. Matchen loggas hos alla, och var och en väljer sin lek i spelloggen efteråt.</p>`
-        : Array.from({ length: n }, (_, i) => `<p><input type="text" data-pn="${i}" maxlength="20" placeholder="Spelare ${i + 1}" value="${esc(last.names[i] || '')}" style="width:100%"></p>`).join('');
-    };
-    names(); $('#lN').onchange = names;
-    $('#lDeck').onchange = e => { const d = S.decks.find(x => x.id === e.target.value); if (d) $('#lL').value = d.format === 'modern' ? '20' : '40'; };
-    if ($('#lJoin')) $('#lJoin').onclick = () => { const c = $('#lCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) location.hash = '#/liv/' + c; else toast('Koden är 6 tecken'); };
-    $('#lGo').onclick = () => {
-      const n = +$('#lN').value, life = +$('#lL').value, share = !!$('#lShare')?.checked;
-      let nm, uids;
-      if (users) {
-        uids = $$('[data-pu]').map(x => x.value);
-        if (uids.some(x => !x)) return toast('Välj alla spelare');
-        if (uids.includes(S.profile.id) && !S.profile.name) return toast('Skriv ditt namn under Inställningar först');
-        if (new Set(uids).size !== uids.length) return toast('Samma spelare är vald två gånger');
-        nm = uids.map(id => (id === S.profile.id ? S.profile.name : S.users.find(u => u.id === id)?.name || 'Okänd').slice(0, 20));
-      } else nm = $$('[data-pn]').map((i, k) => i.value.trim() || `Spelare ${k + 1}`);
-      lifeState.s = { setup: { n, life, names: nm, uids, deck: $('#lDeck').value, share }, start: Date.now(), players: nm.map((name, k) => ({ name, uid: uids?.[k], life, poison: 0, cmd: {}, ctr: {}, tok: {} })), applied: [], marks: {} };
-      const mine = uids ? Math.max(0, uids.indexOf(S.profile.id)) : 0;
-      if (share) Object.assign(lifeState.s, { room: roomCode(), me: mine, myDeck: $('#lDeck').value, synced: true, seats: { [mine]: CID } });
-      saveLife();
-      if (share) { roomJoin(lifeState.s.room); location.hash = '#/liv/' + lifeState.s.room; } else render();
-    };
-    return;
-  }
-  document.body.classList.add('life-on');
-  wakeLock(true);
-  const n = s.players.length, sh = !!s.room;
-  // en telefon mitt på bordet: övre halvan vänds mot spelarna på andra sidan. Delad: ingen vänds, min spelare först.
-  const top = sh ? 0 : n === 2 ? 1 : Math.floor(n / 2);
-  $('#app').innerHTML = `<div class="life n${n} ${sh ? 'shared' : ''}">${s.players.map((p, i) => `
-    <div class="pl ${i < top ? 'flip' : ''} ${isOut(p, s) ? 'out' : ''} ${sh && i === s.me ? 'mine' : ''}" data-p="${i}">
-      <div class="pname">${esc(p.name)}</div>
-      <button class="hit minus" data-d="-1" aria-label="Minus ett liv"></button><button class="hit plus" data-d="1" aria-label="Plus ett liv"></button>
-      <div class="lifeval">${p.life}</div><div class="ldelta" hidden></div>
-      <div class="extra">${lifeExtra(p, s)}</div>
-      <button class="more" data-more aria-label="Gift, befälhavarskada, räknare och tokens">⋯</button>
-    </div>`).join('')}
-    <div class="lbar">${sh ? `<button class="btn small" id="lInvite" title="Bjud in de andra">Kod ${esc(s.room)}</button><span class="small" id="lPeers" style="color:#aaa"></span>` : ''}<button class="btn small" id="lSound" title="Ljud på/av" aria-label="Ljud ${soundOn() ? 'på' : 'av'}">${soundOn() ? '🔊' : '🔇'}</button><button class="btn small" id="lDice" title="Vem börjar?" aria-label="Slå tärning om vem som börjar">🎲</button><button class="btn small" id="lEnd">Avsluta</button><button class="btn small" id="lReset">Börja om</button><button class="btn small" id="lExit">Stäng</button></div></div>`;
-  updateRoomBar();
-  s.players.forEach((_, i) => paintDelta(i));
-  const life = $('.life');
-  // håll inne = ±10 i taget
-  let hold, held;
-  const change = (i, d) => { lifeOp(i, 'life', d); lifeRedraw(); };
-  life.addEventListener('pointerdown', e => {
-    if (soundOn()) audio(); // låser upp ljudet på telefonen
-    const b = e.target.closest('.hit'); if (!b) return;
-    const i = +b.closest('.pl').dataset.p, d = +b.dataset.d;
-    held = false; clearInterval(hold);
-    hold = setTimeout(() => { held = true; change(i, d * 10); hold = setInterval(() => change(i, d * 10), 600); }, 500);
-  });
-  const up = () => { clearTimeout(hold); clearInterval(hold); };
-  life.addEventListener('pointerup', up); life.addEventListener('pointercancel', up); life.addEventListener('pointerleave', up);
-  life.addEventListener('click', e => {
-    const b = e.target.closest('.hit');
-    if (b) { if (!held) change(+b.closest('.pl').dataset.p, +b.dataset.d); held = false; return; }
-    const m = e.target.closest('[data-more]');
-    if (m) return lifeMore(+m.closest('.pl').dataset.p);
-  });
-  if ($('#lInvite')) $('#lInvite').onclick = async () => {
-    const url = location.origin + location.pathname + '#/liv/' + s.room;
-    try {
-      if (navigator.share) await navigator.share({ title: 'Livräknare', text: 'Gå med i livräknaren, kod ' + s.room, url });
-      else { await navigator.clipboard.writeText(url); toast('Länken är kopierad – skicka den till de andra'); }
-    } catch {}
-  };
-  $('#lReset').onclick = () => {
-    if (!confirm('Börja om med samma spelare?')) return;
-    for (const p of s.players) Object.assign(p, { life: s.setup.life, poison: 0, cmd: {}, ctr: {}, tok: {} });
-    s.start = Date.now(); s.applied = []; s.starter = undefined; s.marks = {}; clearDeltas(); saveLife();
-    if (sh) roomSend({ t: 'reset', state: Object.fromEntries(shared.map(k => [k, s[k]])) });
-    render();
-  };
-  $('#lExit').onclick = () => { wakeLock(false); document.body.classList.remove('life-on'); location.hash = '#/matcher'; };
-  $('#lEnd').onclick = () => lifeEnd();
-  $('#lDice').onclick = () => lifeRoll();
-  $('#lSound').onclick = e => {
-    const on = !soundOn(); try { localStorage.setItem('lv-sound', on ? '1' : '0'); } catch {}
-    e.currentTarget.textContent = on ? '🔊' : '🔇'; e.currentTarget.setAttribute('aria-label', 'Ljud ' + (on ? 'på' : 'av'));
-    if (on) { audio(); sfx('heal'); } toast(on ? 'Ljudet är på' : 'Ljudet är av');
-  };
-}
-// ---- vem börjar: alla slår en d20, högst börjar, de som delar högsta slår om ----
-const d20 = () => 1 + crypto.getRandomValues(new Uint32Array(1))[0] % 20;
-function rollStart(n) {
-  const rolls = Array.from({ length: n }, () => [d20()]);
-  let tied = [...rolls.keys()];
-  for (;;) {
-    const best = Math.max(...tied.map(i => rolls[i].at(-1)));
-    tied = tied.filter(i => rolls[i].at(-1) === best);
-    if (tied.length === 1 || rolls[0].length >= 10) return { rolls, win: tied[0] };
-    for (const i of tied) rolls[i].push(d20());
-  }
-}
-function lifeRoll() {
-  const s = lifeState(), res = rollStart(s.players.length);
-  const by = s.room ? s.players[s.me]?.name || '' : '';
-  if (s.room) roomSend({ t: 'dice', res, by });
-  lifeDice(res);
-}
-// tärningen rullar i varje spelares ruta (vänd mot spelaren), sedan lyser vinnaren
-function lifeDice(res, by = '') {
-  const s = lifeState();
-  if (!s?.players?.[res.win]) return;
-  const run = lifeDice.run = (lifeDice.run || 0) + 1;
-  $$('.die').forEach(e => e.remove());
-  if (!location.hash.startsWith('#/liv') || !$('.life')) return lifeDiceDone(res, by);
-  s.starter = undefined; saveLife(); lifeRedraw();
-  const rounds = Math.max(...res.rolls.map(r => r.length));
-  const dice = s.players.map((_, i) => {
-    const el = document.createElement('div'); el.className = 'die'; el.innerHTML = '<span></span>';
-    $(`.pl[data-p="${i}"]`)?.append(el); return el;
-  });
-  const step = round => {
-    if (run !== lifeDice.run) return;
-    if (round === rounds) return finish();
-    const rolling = res.rolls.map((r, i) => (r.length > round ? i : -1)).filter(i => i >= 0);
-    if (round) toast('Lika! De som delar högsta slår om', 1500);
-    dice.forEach((el, i) => el.classList.toggle('dim', !rolling.includes(i)));
-    rolling.forEach(i => { dice[i].classList.remove('done'); dice[i].classList.add('rolling'); });
-    const spin = setInterval(() => rolling.forEach(i => (dice[i].firstChild.textContent = d20())), 70);
-    setTimeout(() => {
-      clearInterval(spin); if (run !== lifeDice.run) return;
-      rolling.forEach(i => { dice[i].classList.replace('rolling', 'done'); dice[i].firstChild.textContent = res.rolls[i][round]; });
-      setTimeout(() => step(round + 1), round + 1 < rounds ? 1200 : 400);
-    }, 1200);
-  };
-  const finish = () => {
-    dice.forEach((el, i) => { el.classList.toggle('win', i === res.win); el.classList.toggle('dim', i !== res.win); });
-    lifeDiceDone(res, by);
-    setTimeout(() => { if (run === lifeDice.run) dice.forEach(e => e.remove()); }, 3000);
-  };
-  step(0);
-}
-function lifeDiceDone(res, by) {
-  const s = lifeState();
-  s.starter = res.win; saveLife(); lifeRedraw();
-  if (location.hash.startsWith('#/liv')) toast(`🎲 ${by ? by + ' slog – ' : ''}${s.players[res.win].name} börjar!`, 3500);
-}
-function lifeMore(i) {
-  const s = lifeState(), p = s.players[i];
-  const val = (key, j, n) => key === 'poison' ? p.poison : key === 'cmd' ? p.cmd[j] || 0 : key === 'ctr' ? p.ctr?.[CTRS[j][0]] || 0 : p.tok?.[n] || 0;
-  const row = (label, key, j, n) => `<div class="row" style="justify-content:space-between"><span>${label}</span><span class="row"><button class="btn small" data-k="${key}" data-j="${j ?? ''}" data-n="${esc(n || '')}" data-d="-1">−</button><b style="min-width:2rem;text-align:center">${val(key, j, n)}</b><button class="btn small" data-k="${key}" data-j="${j ?? ''}" data-n="${esc(n || '')}" data-d="1">+</button></span></div>`;
-  const toks = Object.keys(p.tok || {});
-  const draft = $('#tokName')?.value || '';
-  openModal(`<div class="row"><h2 style="margin:0">${esc(p.name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-    <h3>Markörer</h3><div class="row">${MARKS.map(([k, ic, l, why], j) => `<button class="btn small ${s.marks?.[k] === i ? 'primary' : ''}" data-k="mark" data-j="${j}" data-d="1" title="${esc(why)}">${ic} ${l}${s.marks?.[k] != null && s.marks[k] !== i && s.players[s.marks[k]] ? ` <span class="small">(${esc(s.players[s.marks[k]].name)})</span>` : ''}</button>`).join('')}</div>
-    <p class="muted small" style="margin:.2rem 0">Bara en spelare i taget. Tryck för att ta över, tryck igen för att ta bort.</p>
-    <h3>Gift</h3>${row('☠ Giftmarkörer (10 = ute)', 'poison')}
-    <h3>Befälhavarskada (21 = ute)</h3>${s.players.map((o, j) => j === i ? '' : row('⚔ från ' + esc(o.name), 'cmd', j)).join('')}
-    <p class="muted small">Befälhavarskada drar också av liv.</p>
-    <h3>Räknare</h3>${CTRS.map(([k, ic, l], j) => row(`${ic} ${l}${k === 'tax' ? ` <span class="muted small">(spelad ur command zone, kostar +${(p.ctr?.tax || 0) * 2})</span>` : ''}`, 'ctr', j)).join('')}
-    <h3>Tokens</h3>${toks.map(t => row('◆ ' + esc(t), 'tok', '', t)).join('') || '<p class="muted small" style="margin:.2rem 0">Inga tokens.</p>'}
-    <div class="row small" style="flex-wrap:wrap;margin-top:.4rem">${TOKENS.filter(t => !toks.includes(t)).map(t => `<button class="btn small" data-k="tok" data-n="${esc(t)}" data-d="1">+ ${esc(t)}</button>`).join('')}</div>
-    <div class="row" style="margin-top:.4rem"><input type="text" id="tokName" maxlength="24" placeholder="Annan token, t.ex. Dragon 4/4" style="flex:1" value="${esc(draft)}"><button class="btn small" id="tokAdd">Lägg till</button></div>`, box => {
-    box.dataset.lifeMore = i;
-    const addTok = () => { const n = cleanTok($('#tokName', box).value); if (!n) return; $('#tokName', box).value = ''; lifeOp(i, 'tok', 1, undefined, n); lifeMore(i); lifeRedraw(); };
-    $('#tokName', box).onkeydown = e => { if (e.key === 'Enter') addTok(); };
-    box.onclick = e => {
-      if (e.target.closest('#tokAdd')) return addTok();
-      const b = e.target.closest('[data-k]'); if (!b) return;
-      const k = b.dataset.k;
-      lifeOp(i, k, +b.dataset.d, ['cmd', 'ctr', 'mark'].includes(k) ? +b.dataset.j : undefined, k === 'tok' ? b.dataset.n : undefined);
-      lifeMore(i); lifeRedraw();
-    };
-  });
-}
-const lastDeckId = () => S.decks.slice().sort((a, b) => b.updated - a.updated)[0]?.id || '';
-// konton utan namn syns inte för de andra (spelare i livräknaren, bytesbörsen), så fråga en gång per besök
-function askName() {
-  if (S.profile?.name || sessionStorage.getItem('lv-askname') || !$('#modal').hidden) return;
-  try { sessionStorage.setItem('lv-askname', '1'); } catch {}
-  openModal(`<h2 style="margin-top:0">Vad heter du?</h2>
-    <p class="muted small">Namnet visas för kompisarna, så att de kan välja dig som spelare i livräknaren och se vem som har kort till byte.</p>
-    <p><input type="text" id="anName" maxlength="20" placeholder="T.ex. Jonte" style="width:100%"></p>
-    <p class="row"><span class="spacer"></span><button class="btn" data-close>Senare</button><button class="btn primary" id="anSave">Spara</button></p>`, box => {
-    $('#anName', box).focus();
-    $('#anName', box).onkeydown = e => { if (e.key === 'Enter') $('#anSave', box).click(); };
-    $('#anSave', box).onclick = async () => {
-      const name = $('#anName', box).value.trim(); if (!name) return toast('Skriv ett namn');
-      try { await api('/api/profile', { method: 'PUT', body: { name } }); S.profile.name = name; closeModal(); toast('Namnet är sparat'); }
-      catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
-    };
-  });
-}
-const useUsers = () => !!(S.cloud && S.v10 && S.profile?.id && S.users?.length);
-function lifeEnd() {
-  const s = lifeState();
-  const alive = s.players.map((p, i) => ({ p, i })).filter(x => !isOut(x.p, s));
-  const myDeck = s.room ? s.myDeck : s.setup.deck;
-  openModal(`<div class="row"><h2 style="margin:0">Vem vann?</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-    <div class="grid" style="margin-top:.6rem">${s.players.map((p, i) => `<button class="btn ${alive.length === 1 && alive[0].i === i ? 'primary' : ''}" data-win="${i}">${esc(p.name)}</button>`).join('')}<button class="btn" data-win="draw">Oavgjort</button></div>
-    <p class="muted small">${myDeck ? 'Matchen sparas i spelloggen med din lek.' : 'Ingen lek vald, matchen sparas inte i spelloggen.'}${s.room ? ' Matchen avslutas för alla vid bordet, och var och en sparar den i sin egen spellogg.' : ''}</p>
-    <div class="row" style="margin-top:.8rem"><span class="spacer"></span><button class="btn small" id="lAbort">Avbryt matchen utan resultat</button></div>`, box => {
-    $('#lAbort', box).onclick = () => {
-      if (!confirm('Avbryta matchen? Den sparas inte i spelloggen.')) return;
-      if (s.room) roomSend({ t: 'end', win: null, by: s.players[s.me]?.name });
-      lifeFinish(null);
-    };
-    box.onclick = e => {
-      const b = e.target.closest('[data-win]'); if (!b) return;
-      if (s.room) roomSend({ t: 'end', win: b.dataset.win, by: s.players[s.me]?.name });
-      lifeFinish(b.dataset.win);
-    };
-  });
-}
-// matchen är slut (här eller hos någon annan vid bordet): spara i egen spellogg och stäng
-async function lifeFinish(w, by) {
-  const s = lifeState();
-  if (!s?.players) return;
-  // parti i en turnering: resultatet går till turneringen, som själv sparar matchen i allas spellogg
-  const tref = s.tour || s.setup?.tour;
-  if (tref) {
-    if (by) toast(w == null ? `${by} avbröt partiet` : 'Partiet är slut');
-    else if (w == null) toast('Partiet avbröts');
-    else if (typeof tourGameDone === 'function') await tourGameDone(tref, w === 'draw' ? 'draw' : s.players[+w]?.uid);
-    roomLeave(); lifeState.s = {}; saveLife();
-    if (!location.hash.startsWith('#/liv')) return;
-    closeModal(); wakeLock(false); document.body.classList.remove('life-on');
-    location.hash = '#/matcher/turnering/' + tref.id;
-    return;
-  }
-  // en telefon: jag är den plats där mitt konto är valt (eller plats 1 utan konton). Är jag inte med sparas inget hos mig.
-  const myIdx = s.setup?.uids ? s.setup.uids.indexOf(S.profile?.id) : 0;
-  const me = s.room ? s.me : myIdx >= 0 ? myIdx : null, d = S.decks.find(x => x.id === (s.room ? s.myDeck : s.setup.deck));
-  if (w != null && d && me != null) {
-    const result = w === 'draw' ? 'draw' : +w === me ? 'win' : 'loss';
-    const mins = Math.round((Date.now() - s.start) / 60000);
-    const uids = s.players.map(p => p.uid), mid = 'liv-' + Math.round(s.start);
-    const linked = !!(S.v10 && uids.every(Boolean) && uids[me] === S.profile?.id);
-    try {
-      const g = await api('/api/games', { method: 'POST', body: { deck_id: d.id, deck_name: d.name, result, players: s.players.length, match_id: linked ? mid : undefined,
-        opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min` } });
-      S.games = [g, ...S.games.filter(x => x.id !== g.id)];
-      let msg = 'Matchen är sparad';
-      if (linked) {
-        try { const k = await api('/api/match-log', { method: 'POST', body: { match: mid, players: uids, winner: w === 'draw' ? null : +w, minutes: mins } }); if (k) msg = 'Matchen är sparad hos alla'; }
-        catch (err) { msg = 'Sparad hos dig, men inte hos de andra: ' + err.message; }
-      }
-      toast(msg, 4000);
-    } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
-  } else if (by) toast(w == null ? `${by} avbröt matchen` : 'Matchen är slut');
-  else if (w == null) toast('Matchen avbröts');
-  roomLeave();
-  lifeState.s = { setup: s.setup, myDeck: s.myDeck }; saveLife();
-  if (!location.hash.startsWith('#/liv')) return;
-  closeModal(); wakeLock(false); document.body.classList.remove('life-on');
-  location.hash = '#/matcher';
-}
-
-// ---------- regler ----------
-const RULES_SV = {
-  commander: `<h2>Commander i korthet</h2>
-    <ul>
-      <li><b>Leken:</b> exakt 100 kort inklusive befälhavaren. Bara ett exemplar av varje kort, utom basländer och kort som säger något annat (t.ex. Relentless Rats).</li>
-      <li><b>Befälhavaren:</b> en legendarisk varelse, eller ett kort där det står att det kan vara befälhavare. Två befälhavare går bara med t.ex. <i>Partner</i>, <i>Friends forever</i>, <i>Choose a Background</i> eller <i>Doctor's companion</i>.</li>
-      <li><b>Färgidentitet:</b> alla kort i leken måste hålla sig inom befälhavarens färgidentitet. Den räknas från manakostnaden <i>och</i> manasymboler i regeltexten.</li>
-      <li><b>Start:</b> 40 liv. Befälhavaren börjar i <i>command zone</i>, utanför leken.</li>
-      <li><b>Commander tax:</b> du kan spela befälhavaren från command zone. Den kostar {2} mer för varje gång du redan spelat den därifrån.</li>
-      <li><b>Tillbaka till command zone:</b> om befälhavaren skulle hamna på kyrkogården, i exil, på handen eller i biblioteket får du flytta den till command zone i stället.</li>
-      <li><b>Befälhavarskada:</b> en spelare som fått 21 stridsskada från samma befälhavare under matchen förlorar.</li>
-      <li><b>Mulligan:</b> London-mulligan (dra 7, lägg lika många kort som du tagit mulligan under biblioteket). I multiplayer är första mulligan gratis.</li>
-      <li><b>Förlust:</b> 0 liv, 10 giftmarkörer, 21 befälhavarskada, eller att du ska dra ur ett tomt bibliotek.</li>
-      <li><b>Multiplayer:</b> alla mot alla. Du får attackera vilka motståndare du vill, och fördela anfallarna mellan dem.</li>
-    </ul>`,
-  turn: `<h2>Turens delar</h2>
-    <ol>
-      <li><b>Början:</b> <i>untap</i> (vänd upp dina kort), <i>upkeep</i> (förmågor som triggar "at the beginning of your upkeep"), <i>draw</i> (dra ett kort). I en match med två spelare drar den som börjar inget kort första turen. I multiplayer drar alla.</li>
-      <li><b>Första huvudfasen:</b> spela länder (ett per tur), varelser, sorceries och andra kort.</li>
-      <li><b>Strid:</b> början på striden → välj anfallare → försvararen väljer blockerare → skada (first strike delar ut skada före övriga) → slut på striden.</li>
-      <li><b>Andra huvudfasen:</b> samma som den första.</li>
-      <li><b>Slut:</b> <i>end step</i> (förmågor som triggar "at the beginning of the end step"), sedan <i>cleanup</i>: släng ner till 7 kort på handen, skada på varelser försvinner och "until end of turn"-effekter tar slut.</li>
-    </ol>
-    <h2>Stacken och prioritet</h2>
-    <ul>
-      <li>Spells och förmågor läggs på <b>stacken</b>. Alla får chans att svara (prioritet). Det som lades sist löses först.</li>
-      <li><b>Instants</b> och förmågor kan spelas när du har prioritet, även på andras tur. Sorceries, varelser och liknande bara i din egen huvudfas när stacken är tom.</li>
-      <li><b>Manaförmågor</b> (t.ex. att tappa ett land för mana) går inte via stacken och kan inte svaras på.</li>
-      <li><b>Triggade förmågor</b> ("when", "whenever", "at") läggs på stacken nästa gång någon skulle få prioritet. Triggar flera samtidigt väljer varje spelare ordningen på sina egna.</li>
-      <li>Ett spell som motverkas (<i>countered</i>) gör ingenting och läggs på kyrkogården.</li>
-    </ul>`,
-  modern: `<h2>Modern i korthet</h2>
-    <ul>
-      <li><b>Leken:</b> minst 60 kort. Högst 4 exemplar av varje kort, utom basländer och kort som säger något annat.</li>
-      <li><b>Sidobräda:</b> upp till 15 kort. Mellan partierna i en match får du byta kort mellan leken och sidobrädan, så länge leken har minst 60 kort.</li>
-      <li><b>Vilka kort:</b> kort från Eighth Edition (2003) och framåt, plus utgåvor gjorda direkt för Modern som Modern Horizons. Formatet roterar inte. Kolla alltid <a href="#/regler/bannade">bannlistan</a>.</li>
-      <li><b>Start:</b> 20 liv, dra 7 kort. London-mulligan: dra 7 nya och lägg lika många kort som du tagit mulligan under biblioteket. Ingen gratis mulligan.</li>
-      <li><b>Första turen:</b> den som börjar drar inget kort.</li>
-      <li><b>Matcher:</b> spelas oftast bäst av tre partier. Förloraren av förra partiet väljer vem som börjar nästa.</li>
-      <li><b>Förlust:</b> 0 liv, 10 giftmarkörer, eller att du ska dra ur ett tomt bibliotek.</li>
-    </ul>`,
-  formats: `<h2>Andra format</h2>
-    <table><tbody>
-      <tr><td><b>Standard</b></td><td>60 kort, högst 4 av varje, 15 i sidobrädan, 20 liv. Bara de senaste årens utgåvor – formatet roterar, så gamla utgåvor faller bort en gång om året.</td></tr>
-      <tr><td><b>Pioneer</b></td><td>Som Modern men med kort från Return to Ravnica (2012) och framåt. Roterar inte.</td></tr>
-      <tr><td><b>Pauper</b></td><td>60 kort, högst 4 av varje. Bara kort som har tryckts som <i>common</i>. Billigt att spela.</td></tr>
-      <tr><td><b>Legacy</b></td><td>60 kort, högst 4 av varje. Nästan alla kort som någonsin gjorts är tillåtna, utom de på bannlistan.</td></tr>
-      <tr><td><b>Vintage</b></td><td>Alla kort är tillåtna, men vissa är <i>restricted</i>: högst 1 exemplar.</td></tr>
-      <tr><td><b>Limited</b></td><td>Draft eller sealed: du bygger leken av kort du öppnar på plats. Minst 40 kort, så många av varje som du har, basländer får du låna fritt. 20 liv.</td></tr>
-      <tr><td><b>Brawl</b></td><td>Som Commander, men främst på MTG Arena: 60 kort med Standard-kort. Historic Brawl har 100 kort och fler tillåtna kort.</td></tr>
-    </tbody></table>
-    <p class="small muted">Manakeep bygger och kontrollerar Commander- och Modern-lekar.</p>`,
-  brackets: `<h2>Commander Brackets</h2>
-    <p class="muted">Wizards indelning för att hitta jämna matcher. Prata alltid ihop er före matchen – siffran är en hjälp, inte en regel.</p>
-    <table><tbody>
-      <tr><td><b>1</b></td><td><b>Exhibition</b> – tema och skoj före styrka. Inga game changers, ingen massförstörelse av länder, inga kombos med två kort, inga extra turer i följd.</td></tr>
-      <tr><td><b>2</b></td><td><b>Core</b> – ungefär som en förbyggd lek från butiken. Inga game changers, ingen massförstörelse av länder, inga kombos med två kort, inga extra turer i följd.</td></tr>
-      <tr><td><b>3</b></td><td><b>Upgraded</b> – genomtänkta och uppgraderade lekar. Högst 3 game changers, ingen massförstörelse av länder, inga kombos med två kort tidigt i matchen, inga extra turer i följd.</td></tr>
-      <tr><td><b>4</b></td><td><b>Optimized</b> – så starkt som möjligt, bara banlistan gäller.</td></tr>
-      <tr><td><b>5</b></td><td><b>cEDH</b> – turneringsnivå med metan i fokus.</td></tr>
-    </tbody></table>
-    <p class="small muted">Manakeep uppskattar bracket under Lista → Kontroll i varje Commander-lek.</p>`,
-};
-// vanliga nyckelord: engelska namnet (som på korten) och en kort förklaring
-const KEYWORDS = [
-  ['Flying', 'Kan bara blockeras av varelser med flying eller reach.'],
-  ['Reach', 'Kan blockera varelser med flying.'],
-  ['Trample', 'Skada utöver det som dödar blockerarna går vidare till spelaren (eller planeswalkern) som anfölls.'],
-  ['Deathtouch', 'All skada från den här varelsen räcker för att döda en varelse, även 1 skada.'],
-  ['Lifelink', 'Skada som varelsen gör ger dig lika mycket liv.'],
-  ['First strike', 'Gör stridsskada före varelser utan first strike.'],
-  ['Double strike', 'Gör stridsskada två gånger: både med first strike och i vanlig ordning.'],
-  ['Vigilance', 'Tappas inte när den anfaller.'],
-  ['Haste', 'Kan anfalla och använda tap-förmågor samma tur som den kom in.'],
-  ['Menace', 'Kan bara blockeras av två eller fler varelser.'],
-  ['Defender', 'Kan inte anfalla.'],
-  ['Flash', 'Kan spelas när du kan spela en instant.'],
-  ['Hexproof', 'Kan inte bli mål för motståndarnas spells eller förmågor.'],
-  ['Shroud', 'Kan inte bli mål för några spells eller förmågor, inte ens dina egna.'],
-  ['Ward', 'När den blir mål för en motståndares spell eller förmåga motverkas det, om inte motståndaren betalar ward-kostnaden.'],
-  ['Indestructible', 'Förstörs inte av "destroy" eller dödlig skada. Kan fortfarande offras, exilas eller dö av −X/−X.'],
-  ['Protection', '"Protection from X": kan inte skadas, förtrollas, blockeras eller bli mål av något som är X.'],
-  ['Equip', 'Betala kostnaden för att fästa utrustningen på en egen varelse. Bara när du kan spela en sorcery.'],
-  ['Cascade', 'När du spelar kortet: vänd kort från biblioteket tills du hittar ett som inte är land med lägre manavärde. Du får spela det gratis.'],
-  ['Convoke', 'Varje varelse du tappar betalar {1} eller en mana i varelsens färg.'],
-  ['Cycling', 'Betala kostnaden och släng kortet från handen för att dra ett nytt.'],
-  ['Kicker', 'En extra kostnad du kan välja att betala för en starkare effekt.'],
-  ['Flashback', 'Kan spelas från kyrkogården för flashback-kostnaden. Exilas sedan.'],
-  ['Scry', '"Scry N": titta på de N översta korten i biblioteket och lägg valfria under, resten tillbaka i valfri ordning.'],
-  ['Surveil', '"Surveil N": titta på de N översta korten och lägg valfria på kyrkogården, resten tillbaka i valfri ordning.'],
-  ['Mill', '"Mill N": lägg de N översta korten i biblioteket på kyrkogården.'],
-  ['Proliferate', 'Välj valfritt antal permanenter och spelare och ge dem ett extra av varje sorts markör de redan har.'],
-  ['Treasure', 'Token-artefakt: tappa och offra den för en mana i valfri färg.'],
-  ['Clue', 'Token-artefakt: betala {2} och offra den för att dra ett kort. "Investigate" skapar en.'],
-  ['Food', 'Token-artefakt: betala {2}, tappa och offra den för 3 liv.'],
-  ['Landfall', 'Triggar när ett land kommer in under din kontroll.'],
-  ['Storm', 'När du spelar kortet kopieras det en gång för varje annat spell som spelats tidigare under turen.'],
-  ['Affinity', '"Affinity for artifacts": kostar {1} mindre för varje artefakt du kontrollerar.'],
-  ['Delve', 'Varje kort du exilar från kyrkogården betalar {1} av kostnaden.'],
-  ['Crew', '"Crew N": tappa varelser med sammanlagd styrka N eller mer så blir fordonet en varelse tills turen är slut.'],
-  ['Annihilator', '"Annihilator N": när varelsen anfaller offrar försvarande spelare N permanenter.'],
-  ['Exile', 'Kortet läggs utanför spelet. Det är inte på kyrkogården och kan bara komma tillbaka om något säger det.'],
-  ['Sacrifice', 'Offra: lägg en egen permanent på kyrkogården. Kan inte stoppas av indestructible.'],
-  ['Counter', 'Motverka ett spell eller en förmåga på stacken, så att det inte gör något.'],
-  ['Token', 'En permanent som inte är ett kort. Försvinner om den lämnar slagfältet.'],
-  ['Summoning sickness', 'En varelse kan inte anfalla eller använda tap-förmågor förrän du kontrollerat den sedan början av din senaste tur (se Haste).'],
-  ['Legend rule', 'Har du två legendariska permanenter med samma namn väljer du en att behålla och lägger den andra på kyrkogården.'],
-  ['ETB', '"Enters the battlefield" – när kortet kommer in på slagfältet.'],
-  ['Dies', 'När en varelse läggs från slagfältet på kyrkogården.'],
-];
-
-// regelboken hämtas en gång och sparas i webbläsarens cache i 30 dagar
-async function loadRules() {
-  if (loadRules.r) return loadRules.r;
-  let data;
-  try {
-    const c = await caches.open('lv-rules'), hit = await c.match('rules');
-    if (hit) { const j = await hit.json(); if (Date.now() - j.at < 30 * 864e5) data = j; }
-  } catch {}
-  if (!data) {
-    data = { ...(await api('/api/rules')), at: Date.now() };
-    try { await (await caches.open('lv-rules')).put('rules', new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })); } catch {}
-  }
-  return (loadRules.r = { ...parseRules(data.text), url: data.url });
-}
-function parseRules(text) {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const effective = (text.match(/These rules are effective as of ([^.]+)\./) || [])[1] || '';
-  // innehållsförteckningen upprepar rubrikerna: själva reglerna börjar vid andra "Glossary"-fria förekomsten av 100.1.
-  const start = lines.findIndex(l => /^100\.1\. /.test(l));
-  const gStart = lines.findIndex((l, i) => i > start && /^Glossary\s*$/.test(l));
-  const gEnd = lines.findIndex((l, i) => i > gStart && /^Credits\s*$/.test(l));
-  const rules = [], sections = {};
-  let sec = '';
-  for (let i = Math.max(0, start - 6); i < (gStart > 0 ? gStart : lines.length); i++) {
-    const l = lines[i].trim(); if (!l) continue;
-    let m;
-    if ((m = l.match(/^(\d)\. (.+)$/))) { sections[m[1]] = m[2]; continue; }
-    if ((m = l.match(/^(\d{3})\. (.+)$/))) { sec = m[1]; sections[sec] = m[2]; continue; }
-    if ((m = l.match(/^(\d{3}\.\d+[a-z]?)\.? (.+)$/))) { rules.push({ n: m[1], t: m[2], sec }); continue; }
-    if (rules.length) rules[rules.length - 1].t += '\n' + l; // t.ex. "Example: …"
-  }
-  const glossary = [];
-  if (gStart > 0) {
-    let cur = null;
-    for (let i = gStart + 1; i < (gEnd > 0 ? gEnd : lines.length); i++) {
-      const l = lines[i].trim();
-      if (!l) { cur = null; continue; }
-      if (!cur) { cur = { term: l, t: '' }; glossary.push(cur); } else cur.t += (cur.t ? '\n' : '') + l;
-    }
-  }
-  return { rules, sections, glossary, effective };
-}
-const ruleLinks = t => esc(t).replace(/\b(\d{3}\.\d+[a-z]?)\b/g, '<a href="#" data-rule="$1">$1</a>').replace(/\n/g, '<br>');
-function hiliteRule(html, words) {
-  // lookbehind finns inte i äldre Safari: då blir det bara ingen markering
-  for (const w of words) if (w.length > 2) try { html = html.replace(new RegExp('(?![^<]*>)(?<!&[#a-z0-9]*)(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>'); } catch {}
-  return html;
-}
-
-function viewRules(sub) {
-  setNav('regler');
-  const tabs = [['format', 'Format'], ['tur', 'Turen och stacken'], ['ord', 'Ordlista'], ['bok', 'Regelboken'], ['bannade', 'Bannade kort']];
-  // gamla länkar #/regler/commander och #/regler/modern visar formatfliken
-  if (sub === 'commander' || sub === 'modern' || sub === 'formats') { viewRules.fmt = sub; sub = 'format'; }
-  if (sub === 'brackets') { viewRules.fmt = 'commander'; sub = 'format'; } // brackets ligger under Commander
-  sub = tabs.some(t => t[0] === sub) ? sub : 'format';
-  $('#app').innerHTML = `<div class="row"><h1>Regler</h1></div>
-    <div class="tabs">${tabs.map(([k, l]) => `<a class="${k === sub ? 'on' : ''}" href="#/regler/${k}">${l}</a>`).join('')}</div><div id="rl"></div>`;
-  const rl = $('#rl');
-  if (sub === 'format') {
-    const fmts = [['commander', 'Commander'], ['modern', 'Modern'], ['formats', 'Andra format']];
-    const f = fmts.some(x => x[0] === viewRules.fmt) ? viewRules.fmt : 'commander';
-    rl.innerHTML = `<div class="seg" id="fmtSeg" style="margin-bottom:.8rem">${fmts.map(([k, l]) => `<button data-fmt="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="card rules" style="max-width:820px">${RULES_SV[f]}${f === 'commander' ? '<div id="brackets" style="margin-top:1.4rem"></div>' + RULES_SV.brackets : ''}
-      <p class="small muted">Förenklad sammanfattning. Det exakta står i <a href="#/regler/bok">regelboken</a>.</p></div>`;
-    $('#fmtSeg').onclick = e => { const b = e.target.closest('[data-fmt]'); if (b) { viewRules.fmt = b.dataset.fmt; render(); } };
-    return;
-  }
-  if (sub === 'tur') {
-    rl.innerHTML = `<div class="card rules" style="max-width:820px">${RULES_SV.turn}
-      <p class="small muted">Förenklad sammanfattning. Det exakta står i <a href="#/regler/bok">regelboken</a>.</p></div>`;
-    return;
-  }
-  if (sub === 'ord') {
-    const q = (viewRules.oq || '').toLowerCase();
-    const mine = KEYWORDS.filter(([k, t]) => !q || k.toLowerCase().includes(q) || t.toLowerCase().includes(q));
-    const gl = q && loadRules.r ? loadRules.r.glossary.filter(g => g.term.toLowerCase().includes(q)).slice(0, 30) : [];
-    rl.innerHTML = `<div class="card" style="max-width:820px">
-      <input type="search" id="oq" placeholder="Sök ett ord, t.ex. trample eller ward…" value="${esc(viewRules.oq || '')}" style="width:100%">
-      ${mine.length ? `<table class="small" style="margin-top:.6rem"><tbody>${mine.map(([k, t]) => `<tr><td style="white-space:nowrap"><b>${esc(k)}</b></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table>` : ''}
-      ${q ? (loadRules.r ? (gl.length ? `<h3>I regelbokens ordlista (engelska)</h3>${gl.map(g => `<p class="small"><b>${esc(g.term)}</b><br>${ruleLinks(g.t)}</p>`).join('')}` : (mine.length ? '' : '<p class="muted">Inga träffar.</p>'))
-        : '<p class="muted small">Hämtar regelbokens ordlista…</p>') : '<p class="muted small">Skriv ett ord för att även söka i regelbokens hela ordlista.</p>'}</div>`;
-    const inp = $('#oq');
-    inp.oninput = () => { viewRules.oq = inp.value; clearTimeout(viewRules.t); viewRules.t = setTimeout(() => { render(); const i = $('#oq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
-    if (q && !loadRules.r) loadRules().then(render).catch(e => toast('Kunde inte hämta regelboken: ' + e.message, 4000));
-    rl.onclick = e => { const a = e.target.closest('[data-rule]'); if (a) { e.preventDefault(); viewRules.q = a.dataset.rule; location.hash = '#/regler/bok'; } };
-    return;
-  }
-  if (sub === 'bok') {
-    if (!loadRules.r) {
-      rl.innerHTML = '<div class="card"><p class="muted">Hämtar regelboken från Wizards (ungefär 1 MB, sparas sedan i telefonen)…</p></div>';
-      loadRules().then(render).catch(e => { rl.innerHTML = `<div class="card empty">Kunde inte hämta regelboken: ${esc(e.message)}</div>`; });
-      return;
-    }
-    const R = loadRules.r, q = (viewRules.q || '').trim();
-    let hits = [], note = '';
-    if (/^\d{3}(\.\d+[a-z]?)?\.?$/.test(q)) {
-      const n = q.replace(/\.$/, '');
-      hits = R.rules.filter(r => r.n === n || r.n.startsWith(n + (n.includes('.') ? '' : '.')) || (n.includes('.') && /^\d{3}\.\d+$/.test(n) && r.n.startsWith(n) && /[a-z]$/.test(r.n)));
-    } else if (q) {
-      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      hits = R.rules.filter(r => { const t = r.t.toLowerCase(); return words.every(w => t.includes(w)); });
-      if (hits.length > 60) { note = `Visar 60 av ${hits.length} träffar – lägg till fler ord.`; hits = hits.slice(0, 60); }
-    }
-    const words = /^\d/.test(q) ? [] : q.split(/\s+/);
-    rl.innerHTML = `<div class="card" style="max-width:900px">
-      <div class="row"><input type="search" id="rq" placeholder="Sök på engelska, t.ex. commander tax, eller ett regelnummer som 903.8" value="${esc(q)}" style="flex:1"></div>
-      <p class="small muted">Comprehensive Rules${R.effective ? `, gäller från ${esc(R.effective)}` : ''}. <a href="${esc(R.url)}" target="_blank" rel="noopener">Originalet hos Wizards</a></p>
-      ${q ? (hits.length ? `${note ? `<p class="small warn">${esc(note)}</p>` : ''}${hits.map(r => `<div class="rule"><a href="#" data-rule="${r.n}"><b>${r.n}</b></a> <span class="muted small">${esc(R.sections[r.sec] || '')}</span><div>${hiliteRule(ruleLinks(r.t), words)}</div></div>`).join('')}` : '<p class="muted">Inga regler matchar.</p>')
-        : `<h3>Snabbval</h3><div class="row small" style="flex-wrap:wrap">${[['100', 'Lekar och format'], ['903', 'Commander'], ['702', 'Nyckelord'], ['500', 'Turens delar'], ['506', 'Strid'], ['405', 'Stacken'], ['117', 'Prioritet'], ['104', 'Att vinna och förlora'], ['704', 'State-based actions'], ['613', 'Effekters ordning (lager)'], ['800', 'Multiplayer']].map(([n, l]) => `<a href="#" class="pill" data-rule="${n}">${n} ${l}</a>`).join('')}</div>`}</div>`;
-    const inp = $('#rq');
-    inp.oninput = () => { viewRules.q = inp.value; clearTimeout(viewRules.t); viewRules.t = setTimeout(() => { render(); const i = $('#rq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
-    rl.onclick = e => { const a = e.target.closest('[data-rule]'); if (a) { e.preventDefault(); viewRules.q = a.dataset.rule; render(); } };
-    return;
-  }
-  // bannade kort och game changers från Scryfall
-  const lists = [['banned:commander', 'Commander'], ['is:gamechanger', 'Game changers'], ['banned:modern', 'Modern'], ['banned:standard', 'Standard'], ['banned:pioneer', 'Pioneer'],
-    ['banned:pauper', 'Pauper'], ['banned:legacy', 'Legacy'], ['restricted:vintage', 'Vintage (restricted)']];
-  const which = viewRules.ban || lists[0][0];
-  const data = (viewRules.banData = viewRules.banData || {})[which];
-  rl.innerHTML = `<div class="card"><div class="seg" id="banSeg">${lists.map(([k, l]) => `<button data-ban="${k}" class="${k === which ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${data ? `<p class="small muted">${data.length} kort${which === 'is:gamechanger' ? '. Game changers påverkar en Commander-leks bracket.' : which.startsWith('restricted') ? ' – högst ett exemplar i leken.' : ' bannade.'}</p>
-      <ul class="vgrid">${data.map(c => `<li data-name="${esc(c.name)}"><img loading="lazy" src="${esc(c.thumb)}" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open style="cursor:pointer"><div class="small">${esc(c.name)}</div></li>`).join('')}</ul>`
-      : '<p class="muted">Hämtar från Scryfall…</p>'}</div>`;
-  if (!data) api('/api/search?max=175&q=' + encodeURIComponent(which)).then(r => { viewRules.banData[which] = r.cards.sort((a, b) => a.name.localeCompare(b.name)); for (const c of r.cards) S.cards[c.name] = S.cards[c.name] || c; render(); }).catch(e => toast(e.message, 4000));
-  rl.onclick = e => {
-    const b = e.target.closest('[data-ban]'); if (b) { viewRules.ban = b.dataset.ban; return render(); }
-    const o = e.target.closest('[data-open]'); if (o) cardModal(o.closest('li').dataset.name);
-  };
 }
 
 // ---------- prislarm ----------
@@ -3761,7 +2922,7 @@ async function restoreFile(file) {
     <p class="small muted">Kopian är från ${esc(plan.exported.slice(0, 10) || 'okänt datum')}. Bara det som saknas läggs till. Inget tas bort och inget du har nu skrivs över.</p>
     ${n ? `<ul class="small">${li(plan.decks.length, `${plan.decks.length} lekar som saknas: ${esc(plan.decks.slice(0, 5).map(d => d.name).join(', '))}${plan.decks.length > 5 ? '…' : ''}`)}
       ${li(Object.keys(plan.col).length, `${Object.keys(plan.col).length} kort i samlingen där kopian har fler ex`)}
-      ${li(plan.prints.length, `utgåvor för ${plan.prints.length} kort`)}${li(plan.trade.length, `${plan.trade.length} kort till byte`)}
+      ${li(plan.prints.length, `versioner för ${plan.prints.length} kort`)}${li(plan.trade.length, `${plan.trade.length} kort till byte`)}
       ${li(plan.wish.length, `${plan.wish.length} kort på önskelistan`)}${li(plan.games.length, `${plan.games.length} matcher`)}${li(plan.loans.length, `${plan.loans.length} utlånade kort`)}</ul>
       <div class="progress" id="rsProg" hidden><div style="width:0"></div></div>
       <div class="row"><span class="spacer"></span><button class="btn primary" id="rsGo">Lägg till</button></div>`
@@ -3836,6 +2997,8 @@ function drawNotes() {
   if (!top || !btn || !nav) return;
   const set = open => { top.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); btn.setAttribute('aria-label', open ? 'Stäng menyn' : 'Meny'); };
   btn.onclick = e => { e.stopPropagation(); set(!top.classList.contains('open')); };
+  // "Mer" i flikraden längst ner öppnar samma meny
+  if ($('#bnMore')) $('#bnMore').onclick = e => { e.stopPropagation(); set(!top.classList.contains('open')); if (top.classList.contains('open')) scrollTo({ top: 0, behavior: 'smooth' }); };
   nav.addEventListener('click', e => { if (e.target.closest('a')) set(false); });
   addEventListener('hashchange', () => set(false));
   document.addEventListener('click', e => { if (top.classList.contains('open') && !top.contains(e.target)) set(false); });
@@ -4189,7 +3352,7 @@ function valueCard() {
   if (!S.v7) return '';
   const log = S.valueLog;
   if (!log) return '<div class="card"><h2>Värdeutveckling</h2><p class="muted small">Hämtar…</p></div>';
-  if (log.length < 2) return '<div class="card"><h2>Värdeutveckling</h2><p class="muted small">Värdet sparas en gång per dygn när du öppnar samlingen. Kurvan visas när det finns två mätningar.</p></div>';
+  if (log.length < 2) return '<div class="card"><h2>Värdeutveckling</h2><p class="small">Värdet sparas en gång per dygn. Kurvan visas när det finns två mätningar.</p></div>';
   const asc = log.slice(0, 365).reverse(), pts = asc.map(x => ({ day: x.day, v: x.value_eur, cards: x.cards }));
   const diff = pts[pts.length - 1].v - pts[0].v, moves = priceMoves(log);
   const up = moves.filter(m => m.diff > 0).sort((a, b) => b.diff - a.diff).slice(0, 5), down = moves.filter(m => m.diff < 0).sort((a, b) => a.diff - b.diff).slice(0, 5);
@@ -4385,34 +3548,3 @@ function render() {
   render.last = h;
 }
 addEventListener('hashchange', () => { $('#preview').hidden = true; render(); });
-
-(async () => {
-  loadRate().then(() => S.decks.length && render());
-  if (window.LV_READY) await window.LV_READY.catch(() => {}); // väntar på inloggning i molnläge
-  let st;
-  try {
-    st = await api('/api/state');
-    // senaste läget sparas så att lekarna går att titta på utan nät
-    try { localStorage.setItem('lv-state', JSON.stringify({ ...st, decks: st.decks.map(({ versions, ...d }) => d) })); } catch {}
-  } catch (e) {
-    try { st = JSON.parse(localStorage.getItem('lv-state')); } catch {}
-    if (!st) { $('#app').innerHTML = `<div class="card empty">Kunde inte ladda: ${esc(e.message)}</div>`; return; }
-    S.offline = true;
-    const b = document.createElement('div'); b.className = 'offline'; b.textContent = 'Ingen anslutning – du ser det senast sparade läget. Ändringar sparas inte.';
-    document.body.insertBefore(b, $('#app'));
-  }
-  Object.assign(S, st);
-  if (!S.cloud) $$('[data-nav=utforska]').forEach(a => a.remove());
-  if (S.cloud && lifeState()?.room) roomJoin(lifeState().room);
-  if (S.cloud && S.v13 && !S.offline && typeof loadTours === 'function') loadTours().then(updateBell);
-  if (S.cloud && S.v4 && !S.offline) loadBookings().then(() => location.hash.startsWith('#/utforska') && render());
-  if (S.cloud && S.v7 && !S.offline) loadEvents().then(updateBell);
-  if (S.cloud && !S.offline && !S.profile?.name) setTimeout(askName, 600);
-  if (!S.v3) $$('[data-nav=onskelista]').forEach(a => a.remove());
-  updateWishBadge();
-  const names = new Set([...S.decks.flatMap(d => d.cards.map(c => c.name)), ...Object.keys(S.collection), ...S.wishlist.map(w => w.name)]);
-  render();
-  if (names.size) { await ensureCards([...names]).catch(() => {}); render(); }
-  if (!S.offline) checkWishlist();
-  if (!S.offline && S.v7) valueSnapshot().then(updateBell); // värdeloggen behövs för prislarmen
-})();

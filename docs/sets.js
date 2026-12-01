@@ -63,9 +63,9 @@ async function loadSetCards(code) {
   return out;
 }
 function setSeen() { try { return JSON.parse(localStorage.getItem('lv-setseen') || '{}'); } catch { return {}; } }
-// ex av just den här utgåvan (angivna i samlingen)
+// ex av just den här versionen (angivna i samlingen)
 const printQty = c => printsOf(c.name).filter(p => p.id === c.id).reduce((a, p) => a + p.qty, 0);
-// ex utan angiven utgåva: de kan komma från vilket set som helst
+// ex utan angiven version: de kan komma från vilket set som helst
 const unknownQty = name => Math.max(0, (S.collection[name] || 0) - printsOf(name).reduce((a, p) => a + p.qty, 0));
 
 function viewSets(code) {
@@ -125,7 +125,7 @@ function viewSet(code) {
 
   const draw = () => {
     const box = $('#setRes'), cards = setCache[code]; if (!box || !cards) return;
-    // ett kort räknas bara en gång: en angiven utgåva märks där den är, ex utan angiven utgåva
+    // ett kort räknas bara en gång: en angiven version märks där den är, ex utan angiven version
     // märks (streckat) på kortets första version i setet, aldrig på alla versioner
     const first = {}; for (const c of cards) if (!(c.name in first)) first[c.name] = c.id;
     const cls = c => printQty(c) ? 'have' : unknownQty(c.name) && first[c.name] === c.id ? 'other' : 'lack';
@@ -138,20 +138,20 @@ function viewSet(code) {
     if (st.sort === 'namn') list = list.slice().sort((a, b) => a.name.localeCompare(b.name) || a.n - b.n);
     if (st.sort === 'varde') list = list.slice().sort((a, b) => (b.val ?? -1) - (a.val ?? -1));
     const sum = list.reduce((a, c) => a + (c.val || 0), 0);
-    const info = `<p class="small muted">${list.length} av ${cards.length} kort${list.length ? ` · tillsammans ca ${krE(sum)}` : ''}${st.own === 'saknas' && list.length ? ' att köpa' : ''}.</p><p class="small muted" style="margin-top:-.4rem"><span class="set-key have"></span> du har just den här utgåvan · <span class="set-key other"></span> du har kortet men har inte angett utgåva</p>`;
+    const info = `<p class="small muted">${list.length} av ${cards.length} kort${list.length ? ` · tillsammans ca ${krE(sum)}` : ''}${st.own === 'saknas' && list.length ? ' att köpa' : ''}.</p><p class="small muted" style="margin-top:-.4rem"><span class="set-key have"></span> du har just den här versionen · <span class="set-key other"></span> du har kortet men har inte angett utgåva</p>`;
     if (!list.length) { box.innerHTML = info + '<div class="empty">Inga kort med de filtren.</div>'; return; }
-    const btns = c => `<button class="icon-btn" data-add="${esc(c.id)}" title="Lägg till ett ex av just den här utgåvan i samlingen">＋</button>${S.v3 ? `<button class="icon-btn" data-wish="${esc(c.id)}" title="Önskelista">${S.wishlist.some(w => w.name === c.name) ? '♥' : '♡'}</button>` : ''}`;
+    const btns = c => `<button class="icon-btn" data-add="${esc(c.id)}" title="Lägg till ett ex av just den här versionen i samlingen">＋</button>${S.v3 ? `<button class="icon-btn" data-wish="${esc(c.id)}" title="Önskelista">${S.wishlist.some(w => w.name === c.name) ? '♥' : '♡'}</button>` : ''}`;
     box.innerHTML = info + (st.view === 'lista'
       ? `<div class="table-scroll"><table><thead><tr><th class="num">Nr</th><th>Kort</th><th>Sällsynthet</th><th class="num">Värde</th><th class="num">Har</th><th></th></tr></thead><tbody>
           ${list.map(c => `<tr data-id="${esc(c.id)}"><td class="num small">${esc(c.cn)}</td>
             <td><span data-img="${esc(c.image)}" data-open style="cursor:pointer">${esc(c.name)}</span><div class="muted small">${esc(c.type)}</div></td>
             <td class="small rar-${esc(c.rarity)}">${esc(RARITY_SV[c.rarity] || c.rarity)}</td>
             <td class="num small">${c.val != null ? krE(c.val) + (c.foilOnly ? ' <span class="foil" title="Finns bara i foil">✦</span>' : '') : '–'}</td>
-            <td class="num">${printQty(c) ? `<b class="good" title="Du har just den här utgåvan">${printQty(c)}</b>` : cls(c) === 'other' ? `<span class="muted small" title="Utgåvan är inte angiven">${unknownQty(c.name)}?</span>` : ''}</td>
+            <td class="num">${printQty(c) ? `<b class="good" title="Du har just den här versionen">${printQty(c)}</b>` : cls(c) === 'other' ? `<span class="muted small" title="Versionen är inte angiven">${unknownQty(c.name)}?</span>` : ''}</td>
             <td class="nowrap">${btns(c)}</td></tr>`).join('')}</tbody></table></div>`
       : `<ul class="vgrid set-grid">${list.map(c => `<li data-id="${esc(c.id)}" class="${cls(c)}">
           ${c.thumb ? `<img loading="lazy" src="${esc(c.thumb)}" srcset="${esc(c.thumb)} 146w, ${esc(c.image)} 488w" sizes="(min-width: 900px) 230px, 46vw" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open>` : `<div class="noimg" data-open>${esc(c.name)}</div>`}
-          ${printQty(c) ? `<span class="set-own" title="Du har ${printQty(c)} ex av just den här utgåvan">${printQty(c)}</span>` : cls(c) === 'other' ? `<span class="set-own other" title="Du har ${unknownQty(c.name)} ex utan angiven utgåva. Tryck ＋ på rätt version, eller ange utgåva i kortfönstret.">${unknownQty(c.name)}?</span>` : ''}
+          ${printQty(c) ? `<span class="set-own" title="Du har ${printQty(c)} ex av just den här versionen">${printQty(c)}</span>` : cls(c) === 'other' ? `<span class="set-own other" title="Du har ${unknownQty(c.name)} ex utan angiven version. Tryck ＋ på rätt version, eller välj version i kortrutan.">${unknownQty(c.name)}?</span>` : ''}
           <div class="small set-cap"><span class="muted">#${esc(c.cn)}</span> <span class="rar-${esc(c.rarity)}" title="${esc(RARITY_SV[c.rarity] || '')}">●</span> ${c.val != null ? krE(c.val) : ''}<span class="spacer"></span>${btns(c)}</div></li>`).join('')}</ul>`);
   };
 
