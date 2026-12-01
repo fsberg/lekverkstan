@@ -51,7 +51,7 @@
     };
   }
   const slimPrint = c => ({
-    id: c.id, set: c.set, set_name: c.set_name, cn: c.collector_number, released: c.released_at,
+    id: c.id, set: c.set, set_name: c.set_name, cn: c.collector_number, released: c.released_at, lang: c.lang || 'en',
     eur: c.prices?.eur ? Number(c.prices.eur) : null, eur_foil: c.prices?.eur_foil ? Number(c.prices.eur_foil) : null,
     foil: (c.finishes || []).includes('foil') || (c.finishes || []).includes('etched'), nonfoil: (c.finishes || []).includes('nonfoil'),
     thumb: (c.image_uris || c.card_faces?.[0]?.image_uris || {}).small || '',
@@ -60,6 +60,7 @@
   const cleanPrints = a => (Array.isArray(a) ? a : []).slice(0, 30).filter(p => p && p.qty > 0).map(p => ({
     id: /^[0-9a-f-]{36}$/.test(p.id) ? p.id : null, set: String(p.set || '').slice(0, 10), cn: String(p.cn || '').slice(0, 12),
     foil: !!p.foil, qty: Math.min(999, p.qty | 0), eur: typeof p.eur === 'number' ? p.eur : null,
+      ...(/^[a-z]{2,3}$/.test(p.lang) && p.lang !== 'en' ? { lang: p.lang } : {}),
   }));
   const cardCache = ls.get('lv-cards', {});
   function remember(s) {
@@ -523,9 +524,12 @@
     }
     if (p === '/api/prints' && m === 'GET') {
       const name = url.searchParams.get('name') || '';
-      const { status, body: b } = await scry('https://api.scryfall.com/cards/search?unique=prints&order=released&q=' + encodeURIComponent('!"' + name.replace(/"/g, '') + '"'));
+      // alla språk, flera sidor
+      let { status, body: b } = await scry('https://api.scryfall.com/cards/search?unique=prints&include_multilingual=true&order=released&q=' + encodeURIComponent('!"' + name.replace(/"/g, '') + '"'));
       if (status === 404) return [];
-      return (b.data || []).filter(c => c.name.toLowerCase() === name.toLowerCase() || c.name.split(' // ')[0].toLowerCase() === name.toLowerCase()).map(slimPrint);
+      const data = [...(b.data || [])];
+      for (let i = 0; i < 5 && b.has_more && b.next_page; i++) { ({ body: b } = await scry(b.next_page)); data.push(...(b.data || [])); }
+      return data.filter(c => c.name.toLowerCase() === name.toLowerCase() || c.name.split(' // ')[0].toLowerCase() === name.toLowerCase()).map(slimPrint);
     }
     if (p === '/api/prices' && m === 'POST') {
       const out = {}, ids = [...new Set(body.ids || [])].filter(x => /^[0-9a-f-]{36}$/.test(x)).slice(0, 600);

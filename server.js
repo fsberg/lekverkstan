@@ -86,7 +86,7 @@ function slimCard(c) {
 }
 // en utgåva av ett kort, för val av utgåva och foil i samlingen
 const slimPrint = c => ({
-  id: c.id, set: c.set, set_name: c.set_name, cn: c.collector_number, released: c.released_at,
+  id: c.id, set: c.set, set_name: c.set_name, cn: c.collector_number, released: c.released_at, lang: c.lang || 'en',
   eur: c.prices?.eur ? Number(c.prices.eur) : null, eur_foil: c.prices?.eur_foil ? Number(c.prices.eur_foil) : null,
   foil: (c.finishes || []).includes('foil') || (c.finishes || []).includes('etched'), nonfoil: (c.finishes || []).includes('nonfoil'),
   thumb: (c.image_uris || c.card_faces?.[0]?.image_uris || {}).small || '',
@@ -151,9 +151,11 @@ async function fuzzy(q) {
   return { ...(cards[body.name] || slimCard(body)), print: slimPrint(body) };
 }
 async function prints(name) {
-  const { status, body } = await scryQ(() => getJson('https://api.scryfall.com/cards/search?unique=prints&order=released&q=' + encodeURIComponent('!"' + name.replace(/"/g, '') + '"')));
+  let { status, body } = await scryQ(() => getJson('https://api.scryfall.com/cards/search?unique=prints&include_multilingual=true&order=released&q=' + encodeURIComponent('!"' + name.replace(/"/g, '') + '"')));
   if (status === 404) return [];
-  return (body.data || []).filter(c => c.name.toLowerCase() === name.toLowerCase() || c.name.split(' // ')[0].toLowerCase() === name.toLowerCase()).map(slimPrint);
+  const data = [...(body.data || [])];
+  for (let i = 0; i < 5 && body.has_more && body.next_page; i++) { const next = body.next_page; ({ body } = await scryQ(() => getJson(next))); data.push(...(body.data || [])); }
+  return data.filter(c => c.name.toLowerCase() === name.toLowerCase() || c.name.split(' // ')[0].toLowerCase() === name.toLowerCase()).map(slimPrint);
 }
 // aktuella priser för sparade utgåvor
 async function pricesById(ids) {
@@ -171,6 +173,7 @@ async function pricesById(ids) {
 const cleanPrints = a => (Array.isArray(a) ? a : []).slice(0, 30).filter(p => p && p.qty > 0).map(p => ({
   id: /^[0-9a-f-]{36}$/.test(p.id) ? p.id : null, set: String(p.set || '').slice(0, 10), cn: String(p.cn || '').slice(0, 12),
   foil: !!p.foil, qty: Math.min(999, p.qty | 0), eur: typeof p.eur === 'number' ? p.eur : null,
+    ...(/^[a-z]{2,3}$/.test(p.lang) && p.lang !== 'en' ? { lang: p.lang } : {}),
 }));
 
 // ---------- regler ----------

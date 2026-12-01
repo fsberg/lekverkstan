@@ -105,7 +105,13 @@ const printImg = (p, size = 'normal') => p?.id ? `https://cards.scryfall.io/${si
 // bilden som visas för ett kort i samlingen: första angivna utgåvan, annars standardbilden
 const printOf1 = name => printsOf(name).find(p => p.id);
 const ownImg = name => printImg(printsOf(name).find(p => p.id)) || S.cards[name]?.image || '';
-const printLabel = p => `${p.foil ? '✦ foil ' : ''}${(p.set || '').toUpperCase()}${p.cn ? ' #' + p.cn : ''}`;
+const printLabel = p => `${p.foil ? '✦ foil ' : ''}${(p.set || '').toUpperCase()}${p.cn ? ' #' + p.cn : ''}${p.lang && p.lang !== 'en' ? ' · ' + langName(p.lang).toLowerCase() : ''}`;
+// språk på kort: Scryfalls kod → landsflagga och namn
+const LANGS = { en: ['gb', 'Engelska'], ja: ['jp', 'Japanska'], ru: ['ru', 'Ryska'], de: ['de', 'Tyska'], fr: ['fr', 'Franska'], it: ['it', 'Italienska'], es: ['es', 'Spanska'], pt: ['br', 'Portugisiska'], ko: ['kr', 'Koreanska'], zhs: ['cn', 'Kinesiska (förenklad)'], zht: ['tw', 'Kinesiska (traditionell)'], he: ['il', 'Hebreiska'], ar: ['sa', 'Arabiska'], grc: ['gr', 'Forngrekiska'], la: [null, 'Latin'], sa: [null, 'Sanskrit'], ph: [null, 'Phyrexiska'], qya: [null, 'Quenya'] };
+const langName = l => LANGS[l]?.[1] || (l || '').toUpperCase();
+const langFlag = (l, always) => !l || (l === 'en' && !always) ? '' : LANGS[l]?.[0]
+  ? `<img class="flag" src="https://flagcdn.com/w40/${LANGS[l][0]}.png" alt="${esc(l.toUpperCase())}" title="${esc(langName(l))}">`
+  : `<span class="flag flag-txt" title="${esc(langName(l))}">${esc(l.toUpperCase())}</span>`;
 
 // ---------- regler ----------
 const owned = name => S.collection[name] || (S.basicsOwned && BASICS.has(name) ? 999 : 0);
@@ -398,14 +404,16 @@ function cardModal(name, deck) {
       try {
         const all = await api('/api/prints?name=' + encodeURIComponent(name)), mine = new Set(printsOf(name).map(p => p.id));
         const sets = [];
-        for (const p of all.slice().sort((a, b) => (b.released || '').localeCompare(a.released || ''))) {
+        for (let p of all.slice().sort((a, b) => (b.released || '').localeCompare(a.released || ''))) {
           let s = sets.find(x => x.set === p.set);
           if (!s) sets.push(s = { set: p.set, name: p.set_name, released: p.released, prints: [] });
-          s.prints.push(p);
+          const same = s.prints.find(x => x.cn === p.cn);
+          if (!same) s.prints.push(p);
+          else if (mine.has(p.id) || (p.lang === 'en' && same.lang !== 'en')) { if (mine.has(same.id)) p = { ...p, mineToo: true }; s.prints[s.prints.indexOf(same)] = p; }
         }
         el.innerHTML = sets.length ? `<p class="muted" style="margin:.3rem 0">Finns i ${sets.length} set:</p><ul class="in-sets">${sets.map(s => {
           const lo = Math.min(...s.prints.map(p => p.eur ?? p.eur_foil ?? Infinity));
-          return `<li><a href="#/set/${esc(s.set)}" data-close><b>${esc(s.set.toUpperCase())}</b> ${esc(s.name)}</a> <span class="muted">${esc((s.released || '').slice(0, 4))} · ${s.prints.map(p => `<span data-img="${esc(printImg(p))}" title="${esc(p.extra.join(', '))}">#${esc(p.cn)}${mine.has(p.id) ? ' <b class="good">✓</b>' : ''}</span>`).join(', ')}${lo < Infinity ? ' · ' + krE(lo) : ''}</span></li>`;
+          return `<li><a href="#/set/${esc(s.set)}" data-close><b>${esc(s.set.toUpperCase())}</b> ${esc(s.name)}</a> <span class="muted">${esc((s.released || '').slice(0, 4))} · ${s.prints.map(p => `<span data-img="${esc(printImg(p))}" title="${esc(p.extra.join(', '))}">#${esc(p.cn)}${langFlag(p.lang)}${mine.has(p.id) || p.mineToo ? ' <b class="good">✓</b>' : ''}</span>`).join(', ')}${lo < Infinity ? ' · ' + krE(lo) : ''}</span></li>`;
         }).join('')}</ul>` : '<p class="muted">Hittade inga utgåvor.</p>';
       } catch (err) { el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; }
     };
@@ -435,6 +443,11 @@ async function versionPicker(name, back) {
   // versioner man redan har först
   all.sort((a, b) => ((cnt[key(b.id, 0)] || 0) + (cnt[key(b.id, 1)] || 0) > 0) - ((cnt[key(a.id, 0)] || 0) + (cnt[key(a.id, 1)] || 0) > 0));
   const used = () => keep.reduce((a, p) => a + p.qty, 0) + Object.values(cnt).reduce((a, n) => a + n, 0);
+  // språk: engelska visas först, andra språk väljs i listan (de man har syns alltid)
+  const owned = p => (cnt[key(p.id, 0)] || 0) + (cnt[key(p.id, 1)] || 0) > 0;
+  const langs = {}; for (const p of all) langs[p.lang || 'en'] = (langs[p.lang || 'en'] || 0) + 1;
+  const langOrder = Object.keys(langs).sort((a, b) => (a !== 'en') - (b !== 'en') || langName(a).localeCompare(langName(b), 'sv'));
+  let lang = langs.en ? 'en' : 'alla';
   const step = (p, foil) => {
     const k = key(p.id, foil), price = foil ? p.eur_foil : p.eur;
     return `<div class="vp-step" data-k="${esc(k)}"><span class="vp-kind">${foil ? '✦ Foil' : 'Vanlig'}${price != null ? ` <span class="muted">${krE(price)}</span>` : ''}</span>
@@ -442,10 +455,11 @@ async function versionPicker(name, back) {
   };
   openModal(`<div class="row"><h2 style="margin:0">${esc(name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
     <p class="small" id="vpLeft"></p><p class="small muted" style="margin-top:-.5rem">Tryck på en bild för att se den stort.</p>
-    <input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" style="width:100%">
-    ${all.length ? `<ul class="vp-list">${all.map(p => `<li data-txt="${esc(`${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')}`.toLowerCase())}">
+    <div class="row" style="flex-wrap:nowrap"><input type="search" id="vpQ" placeholder="Filtrera, t.ex. MH2 eller borderless" style="flex:1;min-width:0">
+      ${langOrder.length > 1 ? `<select id="vpLang" aria-label="Språk"><option value="alla">Alla språk (${all.length})</option>${langOrder.map(l => `<option value="${esc(l)}" ${l === lang ? 'selected' : ''}>${esc(langName(l))} (${langs[l]})</option>`).join('')}</select>` : ''}</div>
+    ${all.length ? `<ul class="vp-list">${all.map(p => `<li data-lang="${esc(p.lang || 'en')}" data-own="${owned(p) ? 1 : ''}" data-txt="${esc(`${p.set} ${p.set_name} ${p.cn} ${p.extra.join(' ')} ${langName(p.lang || 'en')}`.toLowerCase())}">
         <button class="vp-img" data-zoom="${esc(printImg(p, 'large'))}" title="Visa stor bild" aria-label="Visa stor bild"><img loading="lazy" src="${esc(printImg(p, 'normal'))}" alt=""></button>
-        <div class="vp-info"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)}<div class="muted small">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div>
+        <div class="vp-info"><b>${esc(p.set.toUpperCase())}</b> #${esc(p.cn)} ${langFlag(p.lang)}<div class="muted small">${esc(p.set_name)}${p.extra.length ? ' · ' + esc(p.extra.join(', ')) : ''}</div></div>
         <div class="vp-steps">${p.nonfoil ? step(p, false) : ''}${p.foil ? step(p, true) : ''}</div></li>`).join('')}</ul>` : '<p class="muted">Hittade inga versioner.</p>'}
     <div class="row" style="margin-top:.7rem">${back ? '<button class="btn small" id="vpBack">← Tillbaka</button>' : ''}<span class="spacer"></span><button class="btn primary" id="vpSave">Spara</button></div>`, box => {
     const refresh = () => {
@@ -458,7 +472,13 @@ async function versionPicker(name, back) {
       });
     };
     refresh();
-    $('#vpQ', box).oninput = e => { const q = e.target.value.toLowerCase(); $$('.vp-list li', box).forEach(li => li.hidden = !!q && !li.dataset.txt.includes(q)); };
+    const filter = () => {
+      const q = $('#vpQ', box).value.toLowerCase();
+      $$('.vp-list li', box).forEach(li => li.hidden = (!!q && !li.dataset.txt.includes(q)) || (lang !== 'alla' && li.dataset.lang !== lang && !li.dataset.own));
+    };
+    filter();
+    $('#vpQ', box).oninput = filter;
+    if ($('#vpLang', box)) $('#vpLang', box).onchange = e => { lang = e.target.value; filter(); };
     if ($('#vpBack', box)) $('#vpBack', box).onclick = back;
     box.addEventListener('click', e => {
       // stor bild ovanpå listan, tryck var som helst för att stänga
@@ -1766,7 +1786,7 @@ function viewCollection() {
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
         : shown.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th>Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
           ${(() => { const seen = new Set(); return vrows.map(r => { const n = r.n, p = r.p, first = !seen.has(n); seen.add(n); return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${first ? '' : 'ver-row'}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
-              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${esc(printLabel(p))}</span>` : S.v4 ? `<a href="#" data-ver class="muted">${printsOf(n).length ? 'utgåva ej angiven – ange' : 'ange utgåva'}</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
+              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 ? `<a href="#" data-ver class="muted">${printsOf(n).length ? 'utgåva ej angiven – ange' : 'ange utgåva'}</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
             <td class="muted small">${first ? esc((S.cards[n]?.type_line || '').split(' — ')[0]) : ''}</td>
             <td class="small muted">${first && used[n] ? esc([...used[n]].join(', ')) : ''}${first && shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
