@@ -776,7 +776,8 @@ tr.muted-row td { opacity: .7; }
 
 #col tr.grp > td:not([rowspan]), #col tr.ver-row:not(.gend) > td { border-bottom-color: transparent; }
 #col td[rowspan] { vertical-align: middle; }
-.clist .own { width: 2.9rem; flex: none; }
+.clist label.own { width: 2.9rem; flex: none; }
+.clist .pr, .clist .pr.own { width: 3.6rem; min-width: 3.6rem; flex: none; }
 .clist li > span[style*="1.05rem"] { width: 2.9rem !important; flex: none; }
 
 .col-filter { display: grid; gap: .5rem; padding: .7rem; margin-bottom: .7rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
