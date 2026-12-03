@@ -74,13 +74,22 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   $('#colSort').value = 'set'; $('#colSort').dispatchEvent(new w.Event('change')); await sleep(30);
   ok(rowNames()[0] === 'Thallid:1' && rowNames()[1] === 'Thallid:0', 'sortera på set: DMR före FEM ' + rowNames());
 
+  // --- lägga in kort på löpande band: markören stannar i rutan ---
+  const addInp = () => $('#colAdd input');
+  addInp().focus(); addInp().value = 'thal'; addInp().dispatchEvent(new w.Event('input'));
+  await waitFor(() => !$('#colAdd .suggest').hidden, 2000);
+  addInp().dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await waitFor(() => w.S.collection.Thallid === 4, 2000);
+  await sleep(50);
+  ok(w.S.collection.Thallid === 4 && d.activeElement === addInp(), 'efter tillagt kort står markören kvar i rutan');
+
   // --- global sökning ---
   w.S.trades = null;
   $('#searchBtn').click(); await waitFor(() => $('#gsQ'));
   $('#gsQ').value = 'thal'; $('#gsQ').dispatchEvent(new w.Event('input'));
   await waitFor(() => $$('.gs-list li').length >= 2, 2000);
   const first = $('.gs-list li');
-  ok(first && /Thallid/.test(first.textContent) && /Du har 3/.test(first.textContent) && /Svamparna/.test(first.textContent), 'sökning visar antal och lek');
+  ok(first && /Thallid/.test(first.textContent) && /Du har 4/.test(first.textContent) && /Svamparna/.test(first.textContent), 'sökning visar antal och lek');
   ok(/Andra kort/.test($('#gsRes').textContent) && /Thallid Omnivore/.test($('#gsRes').textContent), 'kort man inte har från Scryfall');
   $('#gsQ').value = 'bolt'; $('#gsQ').dispatchEvent(new w.Event('input'));
   await waitFor(() => /Jonte byter 2/.test($('#gsRes').textContent), 2000);

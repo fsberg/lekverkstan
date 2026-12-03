@@ -739,7 +739,8 @@ function addCardUI(container, onPick, placeholder = 'Lägg till kort…') {
   });
   box.addEventListener('mousedown', e => { const d = e.target.closest('[data-i]'); if (d) { e.preventDefault(); pick(items[+d.dataset.i]); } });
   inp.addEventListener('blur', () => setTimeout(() => { items = []; show(); }, 150));
-  async function pick(name) { items = []; show(); inp.value = ''; await onPick(name); inp.focus(); }
+  // efter render() finns en ny ruta med samma id: ställ markören där så man kan skriva nästa kort direkt
+  async function pick(name) { items = []; show(); inp.value = ''; await onPick(name); const id = container.id, next = inp.isConnected ? inp : id && document.getElementById(id)?.querySelector('input'); next?.focus({ preventScroll: true }); }
   return inp;
 }
 
