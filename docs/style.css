@@ -833,3 +833,4 @@ tr.clickable:hover td { background: var(--surface-2); }
   .clist .pr, .clist .pr.own { width: 2.8rem; min-width: 2.8rem; }
 }
 .clist .pr.own { display: block; cursor: default; user-select: auto; }
+.clist .pr { color: var(--text-2); font-weight: 600; }
