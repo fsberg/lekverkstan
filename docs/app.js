@@ -759,14 +759,14 @@ function cardRow(deck, c) {
   const full = have >= c.qty;
   const part = !full && have > 0;
   const showOwn = !(S.basicsOwned && BASICS.has(c.name));
-  return `<li class="${full ? 'owned' : ''}${cardRow.open === c.name + '|' + c.board ? ' open' : ''}" data-name="${esc(c.name)}" data-board="${c.board}">
+  return `<li class="${full ? 'owned' : ''}" data-name="${esc(c.name)}" data-board="${c.board}">
     ${showOwn ? `<label class="own" title="Jag har detta kort"><input type="checkbox" data-own ${full ? 'checked' : ''}>${part ? `<span class="part">${have}/${c.qty}</span>` : ''}</label>` : '<span style="width:1.05rem"></span>'}
     <span class="q">${c.qty}</span>
     <span class="nm ${info ? '' : 'missing'}" data-open data-img="${esc(ownImg(c.name))}">${esc(c.name)}${info?.game_changer ? ' <span class="gc" title="Game changer">GC</span>' : ''}${lentQty(c.name) ? ` <span class="lent" title="Utlånat: ${esc(S.loans.filter(l => l.name === c.name).map(l => l.borrower).join(', '))}">↗</span>` : ''}${S.taken?.[c.name] ? ` <span class="shared" title="${esc(S.taken[c.name])}">⇄</span>` : S.shared?.[c.name] ? ` <span class="shared" title="Du har ${S.shared[c.name].own} ex men ${S.shared[c.name].sum} behövs i ${esc(S.shared[c.name].decks.map(x => x.name).join(', '))}">⇄</span>` : ''}</span>
     <span class="mana">${info ? manaHtml(info.mana_cost) : ''}</span>
     <span class="pr ${ownPrinted(c.name, c.qty) ? 'own' : ''}" title="${ownPrinted(c.name, c.qty) ? 'Räknat på dina versioner' : c.qty > 1 && info?.eur != null ? krE(info.eur) + '/st' : ''}">${cardVal(c.name, c.qty) != null ? krE(cardVal(c.name, c.qty)) : ''}</span>
     <span class="acts">
-      ${deck.format === 'commander' && c.board !== 'commander' && info?.commander_ok ? '<button class="icon-btn" data-act="cmd" title="Gör till befälhavare">★</button>' : ''}
+      ${deck.format === 'commander' && c.board !== 'commander' && info?.commander_ok ? '<button class="icon-btn" data-act="cmd" title="Gör till befälhavare">★</button>' : deck.format === 'commander' ? '<span class="icon-btn ph" aria-hidden="true"></span>' : ''}
       <button class="icon-btn" data-act="plus" title="En till">+</button>
       <button class="icon-btn" data-act="minus" title="En mindre">−</button>
       ${c.board === 'main' ? `<button class="icon-btn" data-act="${deck.format === 'modern' ? 'side' : 'maybe'}" title="Flytta till ${deck.format === 'modern' ? 'sidolek' : 'kanske'}">⇢</button>` : '<button class="icon-btn" data-act="main" title="Flytta till huvudleken">⇠</button>'}
@@ -880,15 +880,7 @@ function tabList(deck, tab) {
     const li = e.target.closest('li[data-name]'); if (!li) return;
     const c = deck.cards.find(x => x.name === li.dataset.name && x.board === li.dataset.board); if (!c) return;
     if (e.target.closest('[data-open]')) return cardModal(c.name, deck);
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (!act) {
-      // mobil: tryck på raden (antal/pris) för att visa knapparna + − ⇢
-      if (e.target.closest('label.own, a, input')) return;
-      const key = c.name + '|' + c.board, was = li.classList.contains('open');
-      $$('.clist li.open', tab).forEach(x => x.classList.toggle('open', false));
-      cardRow.open = was ? null : key; li.classList.toggle('open', !was);
-      return;
-    }
+    const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
     if (act === 'plus') { if (deck.format === 'commander' && !isFreeQty(c.name) && c.board !== 'maybe') return toast('Commander tillåter bara 1 ex'); c.qty++; }
     if (act === 'minus') { c.qty--; if (c.qty < 1) deck.cards.splice(deck.cards.indexOf(c), 1); }
     if (act === 'cmd' || act === 'side' || act === 'maybe' || act === 'main') {

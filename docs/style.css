@@ -749,15 +749,19 @@ tr.muted-row td { opacity: .7; }
 .menu-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .8rem; }
 .menu-list .btn { justify-content: flex-start; text-align: left; }
 .clist li { position: relative; }
-.clist .acts { position: absolute; right: .2rem; top: 50%; transform: translateY(-50%); background: var(--surface-2); border-radius: 6px; padding: 0 .15rem; opacity: 0; pointer-events: none; transition: opacity .12s; }
-.clist li:hover .acts, .clist li:focus-within .acts { opacity: 1; pointer-events: auto; }
-.clist li.open { background: var(--surface-2); }
-.clist li.open .acts { opacity: 1; pointer-events: auto; }
-.clist li .q, .clist li .pr { cursor: pointer; }
-@media (hover: none) {
-  .clist li:hover .acts { opacity: 0; pointer-events: none; }
-  .clist li.open .acts { opacity: 1; pointer-events: auto; gap: .35rem; }
-  .clist li.open .acts .icon-btn { min-width: 2.2rem; min-height: 2.2rem; font-size: 1.05rem; }
+/* knapparna + − ⇢ syns alltid, i en egen kolumn så att priserna står rakt */
+.clist .acts { display: flex; flex: none; gap: .1rem; opacity: 1; }
+.clist .acts .icon-btn { width: 1.7rem; padding: .15rem 0; text-align: center; color: var(--muted); }
+.clist .acts .icon-btn:hover { color: var(--text); background: var(--surface); }
+.clist .acts .ph { visibility: hidden; }
+@media (max-width: 560px) {
+  .clist .mana { display: none; }
+  .clist .acts [data-act="cmd"], .clist .acts .ph { display: none; }
+  .clist .acts .icon-btn { width: 2rem; min-height: 2rem; font-size: 1.05rem; }
+  .clist li { gap: .35rem; }
+  .clist label.own, .clist li > span[style*="1.05rem"] { width: 2.2rem !important; }
+  .clist .q { width: 1.3rem; }
+  .clist .pr, .clist .pr.own { width: 3rem; min-width: 3rem; }
 }
 
 .life-setup { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); align-items: start; }
@@ -812,4 +816,19 @@ tr.clickable:hover td { background: var(--surface-2); }
 @media (max-width: 720px) {
   .top .hdr-search { margin-left: auto; order: 1; }
   .top .hdr-search + .bell { margin-left: 0; }
+}
+@media (max-width: 560px) {
+  .clist .pr, .clist .pr.own { width: 3rem; min-width: 3rem; }
+}
+/* tätare rader nu när knapparna alltid syns */
+.clist li { gap: .3rem; }
+.clist label.own, .clist li > span[style*="1.05rem"] { width: 2.3rem !important; }
+.clist .q { width: 1.2rem; }
+.clist .acts { gap: 0; }
+.clist .acts .icon-btn { width: 1.35rem; }
+.clist .pr, .clist .pr.own { width: 3.1rem; min-width: 3.1rem; }
+@media (max-width: 560px) {
+  .clist .acts [data-act="maybe"], .clist .acts [data-act="side"], .clist .acts [data-act="main"] { display: none; }
+  .clist .acts .icon-btn { width: 1.9rem; }
+  .clist .pr, .clist .pr.own { width: 2.8rem; min-width: 2.8rem; }
 }
