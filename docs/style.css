@@ -751,7 +751,14 @@ tr.muted-row td { opacity: .7; }
 .clist li { position: relative; }
 .clist .acts { position: absolute; right: .2rem; top: 50%; transform: translateY(-50%); background: var(--surface-2); border-radius: 6px; padding: 0 .15rem; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .clist li:hover .acts, .clist li:focus-within .acts { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .clist .acts { display: none; } }
+.clist li.open { background: var(--surface-2); }
+.clist li.open .acts { opacity: 1; pointer-events: auto; }
+.clist li .q, .clist li .pr { cursor: pointer; }
+@media (hover: none) {
+  .clist li:hover .acts { opacity: 0; pointer-events: none; }
+  .clist li.open .acts { opacity: 1; pointer-events: auto; gap: .35rem; }
+  .clist li.open .acts .icon-btn { min-width: 2.2rem; min-height: 2.2rem; font-size: 1.05rem; }
+}
 
 .life-setup { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); align-items: start; }
 @media (max-width: 800px) { .life-setup { grid-template-columns: 1fr; } }

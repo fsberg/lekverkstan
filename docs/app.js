@@ -378,6 +378,7 @@ function cardModal(name, deck) {
       <input type="number" id="deckQty" min="1" max="99" value="${entry.qty}" style="width:5rem" aria-label="Antal i leken"> ex
       <label class="small">Roll <select id="catSel"><option value="">Automatisk${(r => r.length ? ` (${r.join(', ')})` : '')(rolesOf({ name }))}</option>${[...ROLE_ORDER, 'Länder'].map(r => `<option ${entry.cat === r ? 'selected' : ''}>${r}</option>`).join('')}<option value="none" ${entry.cat === 'none' ? 'selected' : ''}>Ingen roll</option></select></label>
       ${c?.eur != null && sek(c.eur) >= 10 ? '<button class="btn small" id="cheapGo" title="Billigare kort som gör samma sak">Billigare alternativ</button>' : ''}
+      <button class="btn small danger" id="rmDeck">Ta bort ur leken</button>
     </div></section>` : ''}
     <div class="cd-more">${c?.id ? '<button class="btn small" id="rulGo" aria-expanded="false">▸ Regelfrågor</button>' : ''}<button class="btn small" id="setsGo" aria-expanded="false">▸ Vilka set finns kortet i?</button></div>
     <div id="rulBox" class="small"></div><div id="setsBox" class="small"></div>
@@ -390,6 +391,7 @@ function cardModal(name, deck) {
       $('#deckQty', box).addEventListener('change', e => { entry.qty = Math.max(1, +e.target.value || 1); saveDeckSoon(deck); render(); });
       $('#catSel', box).addEventListener('change', e => { if (e.target.value) entry.cat = e.target.value; else delete entry.cat; saveDeckSoon(deck); render(); });
       if ($('#cheapGo', box)) $('#cheapGo', box).onclick = () => cheaperModal(name, deck);
+      $('#rmDeck', box).onclick = () => { deck.cards.splice(deck.cards.indexOf(entry), 1); saveDeckSoon(deck); closeModal(); render(); toast(`${name} borttaget ur leken`); };
     }
     if ($('#toWish', box)) $('#toWish', box).onclick = async () => { await addToWishlist(name); reopen(); };
     if ($('#loanOpen', box)) $('#loanOpen', box).onclick = () => { $('#loanForm', box).hidden = false; $('#loanTo', box).focus(); };
@@ -757,7 +759,7 @@ function cardRow(deck, c) {
   const full = have >= c.qty;
   const part = !full && have > 0;
   const showOwn = !(S.basicsOwned && BASICS.has(c.name));
-  return `<li class="${full ? 'owned' : ''}" data-name="${esc(c.name)}" data-board="${c.board}">
+  return `<li class="${full ? 'owned' : ''}${cardRow.open === c.name + '|' + c.board ? ' open' : ''}" data-name="${esc(c.name)}" data-board="${c.board}">
     ${showOwn ? `<label class="own" title="Jag har detta kort"><input type="checkbox" data-own ${full ? 'checked' : ''}>${part ? `<span class="part">${have}/${c.qty}</span>` : ''}</label>` : '<span style="width:1.05rem"></span>'}
     <span class="q">${c.qty}</span>
     <span class="nm ${info ? '' : 'missing'}" data-open data-img="${esc(ownImg(c.name))}">${esc(c.name)}${info?.game_changer ? ' <span class="gc" title="Game changer">GC</span>' : ''}${lentQty(c.name) ? ` <span class="lent" title="Utlånat: ${esc(S.loans.filter(l => l.name === c.name).map(l => l.borrower).join(', '))}">↗</span>` : ''}${S.taken?.[c.name] ? ` <span class="shared" title="${esc(S.taken[c.name])}">⇄</span>` : S.shared?.[c.name] ? ` <span class="shared" title="Du har ${S.shared[c.name].own} ex men ${S.shared[c.name].sum} behövs i ${esc(S.shared[c.name].decks.map(x => x.name).join(', '))}">⇄</span>` : ''}</span>
@@ -878,7 +880,15 @@ function tabList(deck, tab) {
     const li = e.target.closest('li[data-name]'); if (!li) return;
     const c = deck.cards.find(x => x.name === li.dataset.name && x.board === li.dataset.board); if (!c) return;
     if (e.target.closest('[data-open]')) return cardModal(c.name, deck);
-    const act = e.target.closest('[data-act]')?.dataset.act; if (!act) return;
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (!act) {
+      // mobil: tryck på raden (antal/pris) för att visa knapparna + − ⇢
+      if (e.target.closest('label.own, a, input')) return;
+      const key = c.name + '|' + c.board, was = li.classList.contains('open');
+      $$('.clist li.open', tab).forEach(x => x.classList.toggle('open', false));
+      cardRow.open = was ? null : key; li.classList.toggle('open', !was);
+      return;
+    }
     if (act === 'plus') { if (deck.format === 'commander' && !isFreeQty(c.name) && c.board !== 'maybe') return toast('Commander tillåter bara 1 ex'); c.qty++; }
     if (act === 'minus') { c.qty--; if (c.qty < 1) deck.cards.splice(deck.cards.indexOf(c), 1); }
     if (act === 'cmd' || act === 'side' || act === 'maybe' || act === 'main') {
