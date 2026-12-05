@@ -536,7 +536,8 @@ function buyLinks(name) {
   const smUrl = (sm.includes('{q}') ? sm.replace('{q}', q) : sm).replace(/&group=1\b/, '');
   return `<a href="https://www.alaragames.se/search?q=${q}" target="_blank" rel="noopener">Alara</a>
     <a href="https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q}" target="_blank" rel="noopener">Cardmarket</a>
-    <a href="${esc(smUrl)}" target="_blank" rel="noopener" data-copy="${esc(sm.includes('{q}') ? '' : name)}">Svenska Magic</a>`;
+    <a href="${esc(smUrl)}" target="_blank" rel="noopener" data-copy="${esc(sm.includes('{q}') ? '' : name)}">Svenska Magic</a>
+    <a href="https://manatorsk.com/search?q=${q}&type=product" target="_blank" rel="noopener">Manatorsk</a>`;
 }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-copy]');
