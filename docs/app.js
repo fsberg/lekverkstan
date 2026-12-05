@@ -532,7 +532,8 @@ async function refreshPrintPrices() {
 function buyLinks(name) {
   const q = encodeURIComponent(name);
   const sm = S.settings.svenskaMagicUrl || 'https://www.svenskamagic.com/';
-  const smUrl = sm.includes('{q}') ? sm.replace('{q}', q) : sm;
+  // group=1 slår ihop alla versioner till en rad hos Svenska Magic, vi vill se alla
+  const smUrl = (sm.includes('{q}') ? sm.replace('{q}', q) : sm).replace(/&group=1\b/, '');
   return `<a href="https://www.alaragames.se/search?q=${q}" target="_blank" rel="noopener">Alara</a>
     <a href="https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q}" target="_blank" rel="noopener">Cardmarket</a>
     <a href="${esc(smUrl)}" target="_blank" rel="noopener" data-copy="${esc(sm.includes('{q}') ? '' : name)}">Svenska Magic</a>`;
@@ -1592,11 +1593,16 @@ async function alaraFor(name, fresh) {
 function tabBuy(deck, tab) {
   const miss = missingCards(deck);
   const pickOffer = r => r && r.offers.find(o => !o.foil) || r?.offers[0];
-  let alaraTotal = 0, alaraCount = 0;
+  // Alara räknas bara som köpställe om priset är rimligt jämfört med billigaste versionen på Cardmarket.
+  // Svenska butiker ligger ca 30 % över; är Alara mycket dyrare (t.ex. bara en dyr specialversion i lager) går kortet till Cardmarket-listan.
+  const cmKr = n => S.cards[n]?.eur != null ? sek(S.cards[n].eur) : null;
+  const tooDear = (n, o) => { const cm = cmKr(n); return !!o && cm != null && o.price > cm * 1.5 + 20; };
+  const alaraOffer = n => { const o = pickOffer(S.alara[n]); return o && !tooDear(n, o) ? o : null; };
+  let alaraTotal = 0, alaraCount = 0, dearCount = 0;
   const rest = [];
   for (const m of miss) {
-    const o = pickOffer(S.alara[m.name]);
-    if (o) { alaraTotal += o.price * m.missing; alaraCount += m.missing; } else rest.push(m);
+    const o = alaraOffer(m.name);
+    if (o) { alaraTotal += o.price * m.missing; alaraCount += m.missing; } else { rest.push(m); if (pickOffer(S.alara[m.name])) dearCount += m.missing; }
   }
   const checked = miss.filter(m => S.alara[m.name]).length;
   const wants = (checked ? rest : miss).map(m => `${m.missing} ${m.name}`).join('\n');
@@ -1606,7 +1612,7 @@ function tabBuy(deck, tab) {
   const sel = tabBuy.sel || (tabBuy.sel = new Set());
   let budget = 0;
   try { budget = +JSON.parse(localStorage.getItem('lv-budget') || '{}')[deck.id] || 0; } catch {}
-  const priceOf = n => pickOffer(S.alara[n])?.price ?? (S.cards[n]?.eur != null ? sek(S.cards[n].eur) : null);
+  const priceOf = n => alaraOffer(n)?.price ?? (S.cards[n]?.eur != null ? sek(S.cards[n].eur) : null);
   const plan = budget ? budgetPlan(deck, miss, budget, priceOf) : null;
   tab.innerHTML = miss.length ? `
     <div class="grid cols-2">
@@ -1621,9 +1627,9 @@ function tabBuy(deck, tab) {
         <div class="table-scroll"><table>
           <thead><tr><th><input type="checkbox" id="selAll" title="Markera alla"></th><th>Kort</th><th class="num">Antal</th><th>Alara Games</th>${S.cloud ? '<th>Kompisar</th>' : ''}<th>Andra butiker</th><th></th></tr></thead>
           <tbody>${miss.map(m => {
-            const r = S.alara[m.name], o = pickOffer(r), info = S.cards[m.name];
+            const r = S.alara[m.name], o = pickOffer(r), info = S.cards[m.name], dear = tooDear(m.name, o);
             const cell = !r ? '<span class="muted small">ej kollat</span>'
-              : o ? `<div class="offer"><a href="${esc(o.url)}" target="_blank" rel="noopener"><span class="price">${kr(o.price)}</span></a> <span class="muted">${esc(o.condition)}</span>
+              : o ? `<div class="offer"><a href="${esc(o.url)}" target="_blank" rel="noopener"><span class="price">${kr(o.price)}</span></a> <span class="muted">${esc(o.condition)}</span>${dear ? `<div class="small warn" title="Alara har bara dyrare versioner i lager">Dyrt – billigaste versionen ca ${kr(cmKr(m.name))} på Cardmarket</div>` : ''}
                   ${r.offers.length > 1 ? `<details class="small"><summary class="muted">${r.offers.length - 1} till</summary>${r.offers.slice(1).map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${kr(x.price)}</a> ${esc(x.condition)} – <span class="muted">${esc(x.title)}</span></div>`).join('')}</details>` : ''}</div>`
               : '<span class="pill warn">ej i lager</span>';
             const fr = offers[m.name.toLowerCase()] || [];
@@ -1635,7 +1641,7 @@ function tabBuy(deck, tab) {
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Sammanställning</h2>
           ${checked ? `<p>Hos <b>Alara</b>: ${alaraCount} kort för <b>${kr(alaraTotal)}</b> (billigaste ej-foil i lager, exkl. frakt).</p>
-            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.missing, 0)}</b> kort.</p>`
+            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.missing, 0)}</b> kort${dearCount ? `, varav ${dearCount} som Alara har men mycket dyrare än billigaste versionen` : ''}.</p>`
             : '<p class="muted">Tryck på "Kolla lagret hos Alara" för priser i kronor. Det tar ungefär en sekund per kort.</p>'}
           ${checked < miss.length && checked ? `<p class="small warn">${miss.length - checked} kort är inte kollade än.</p>` : ''}
         </div>
@@ -1649,7 +1655,7 @@ function tabBuy(deck, tab) {
             ${plan.picks.length ? '<button class="btn small" id="bgSel">Markera dessa</button>' : ''}` : ''}
           <p class="muted small">Befälhavaren och det leken har för lite av kommer först. Alarapriset används om det finns, annars ${priceWhat()}.</p></div>
         <div class="card"><h2>Önskelista för Cardmarket</h2>
-          <p class="small muted">${checked ? 'Korten som Alara inte har i lager.' : 'Alla kort du saknar.'}</p>
+          <p class="small muted">${checked ? 'Korten som Alara inte har i lager, eller bara har i en mycket dyrare version.' : 'Alla kort du saknar.'}</p>
           <textarea id="wants" readonly style="min-height:160px">${esc(wants)}</textarea>
           <div class="row"><button class="btn small" id="copyWants">Kopiera</button><a class="btn small" href="https://www.cardmarket.com/en/Magic/Wants" target="_blank" rel="noopener">Öppna Cardmarket Wants</a></div>
           <ol class="steps small">
@@ -1670,7 +1676,7 @@ function tabBuy(deck, tab) {
     if (e.target.id === 'selAll') { if (e.target.checked) miss.forEach(m => sel.add(m.name)); else sel.clear(); return render(); }
     if (e.target.matches('[data-sel]')) { const n = e.target.closest('tr').dataset.name; if (e.target.checked) sel.add(n); else sel.delete(n); render(); }
   });
-  $('#selAlara').onclick = () => { miss.forEach(m => pickOffer(S.alara[m.name]) && sel.add(m.name)); render(); };
+  $('#selAlara').onclick = () => { miss.forEach(m => alaraOffer(m.name) && sel.add(m.name)); render(); };
   if ($('#wishSel')) $('#wishSel').onclick = async () => {
     for (const m of miss) if (sel.has(m.name)) await addToWishlist(m.name, m.missing, true);
     toast(`${sel.size} kort på önskelistan`); sel.clear(); render();

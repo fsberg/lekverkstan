@@ -126,6 +126,17 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   ok(/2 vinster, 0 förluster av 2/.test($('.modal-box').textContent), 'mot befälhavaren Krenko');
   $('[data-close]').click(); await sleep(30);
 
+  // --- Köpa: dyr Alara-version hamnar ändå på Cardmarket-listan ---
+  w.S.collection.Bolt = 0; w.S.cards.Bolt.eur = 1; w.S.cards.Thallid.eur = 1;
+  w.S.collection.Thallid = 0;
+  w.S.alara.Bolt = { offers: [{ price: 1200, foil: false, url: 'https://x', condition: 'NM', title: 'Bolt (special)' }] };
+  w.S.alara.Thallid = { offers: [{ price: 14, foil: false, url: 'https://y', condition: 'NM', title: 'Thallid' }] };
+  w.location.hash = '#/lek/d1'; await waitFor(() => $('.tabs'));
+  w.S.tab = 'kop'; w.render(); await waitFor(() => $('#wants'));
+  ok(/Bolt/.test($('#wants').value) && !/Thallid/.test($('#wants').value), 'dyr Alara-version (Bolt) på Cardmarket-listan, rimlig (Thallid) hos Alara');
+  ok(/Dyrt/.test($('#app').textContent) && /mycket dyrare/.test($('#app').textContent), 'markeras som dyrt');
+  ok(!/group=1/.test($('#app').innerHTML), 'Svenska Magic-länken visar alla versioner');
+
   // --- Regler laddas när man öppnar dem (rules.js finns redan här, så den visas direkt) ---
   ok(!/rules\.js|sets\.js/.test([...d.querySelectorAll('script[src]')].map(s => s.src).join()), 'rules.js och sets.js laddas inte vid start');
   ok(/rules\.js/.test(fs.readFileSync(path.join(DOCS, 'sw.js'), 'utf8')), 'men finns i service workerns cache');

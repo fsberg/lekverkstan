@@ -32,7 +32,7 @@ let wishlist = load('wishlist.json', []);
 let loans = load('loans.json', []);
 let valueLog = load('valuelog.json', []); // nyast först: [{ day, value_eur, cards, prices }]
 let colmeta = load('colmeta.json', {}); // { "Sol Ring": { added: 1730000000000, prints: [...] } }
-let settings = load('settings.json', { svenskaMagicUrl: 'https://www.svenskamagic.com/kortparmen/index.php?action=search&s_name={q}&tokens=1&special=1&basicland=1&order=name&group=1&n=1' });
+let settings = load('settings.json', { svenskaMagicUrl: 'https://www.svenskamagic.com/kortparmen/index.php?action=search&s_name={q}&tokens=1&special=1&basicland=1&order=name&n=1' });
 const cardCache = load('cardcache.json', {});   // lowercased name -> kortinfo
 const alaraCache = load('alaracache.json', {}); // lowercased name -> { at, result }
 
