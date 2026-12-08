@@ -537,7 +537,7 @@ function buyLinks(name) {
   return `<a href="https://www.alaragames.se/search?q=${q}" target="_blank" rel="noopener">Alara</a>
     <a href="https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q}" target="_blank" rel="noopener">Cardmarket</a>
     <a href="${esc(smUrl)}" target="_blank" rel="noopener" data-copy="${esc(sm.includes('{q}') ? '' : name)}">Svenska Magic</a>
-    <a href="https://manatorsk.com/search?q=${q}&type=product" target="_blank" rel="noopener">Manatorsk</a>`;
+    <a href="https://manatorsk.com/collections/mtg-loskort" target="_blank" rel="noopener" data-copy="${esc(name)}" title="Öppnar Manatorsks lösa kort och kopierar kortnamnet – klistra in i sökrutan">Manatorsk</a>`;
 }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-copy]');
