@@ -136,6 +136,17 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   ok(/Bolt/.test($('#wants').value) && !/Thallid/.test($('#wants').value), 'dyr Alara-version (Bolt) på Cardmarket-listan, rimlig (Thallid) hos Alara');
   ok(/Dyrt/.test($('#app').textContent) && /mycket dyrare/.test($('#app').textContent), 'markeras som dyrt');
   ok(!/group=1/.test($('#app').innerHTML), 'Svenska Magic-länken visar alla versioner');
+  // önskelistan: alla kort
+  $('#wantsSeg [data-w="1"]').click(); await sleep(30);
+  ok(/Bolt/.test($('#wants').value) && /Thallid/.test($('#wants').value), 'Alla kort: Thallid med på Cardmarket-listan');
+  // beställt
+  $('tr[data-name="Bolt"] [data-ord]').click(); await waitFor(() => $('#ordGo'));
+  $('#ordShop [data-s="Cardmarket"]').click(); $('#ordGo').click(); await sleep(50);
+  ok(/Beställt 1 från/.test($('tr[data-name="Bolt"]').textContent) && /Beställt, väntar på/.test($('#app').textContent), 'Bolt markerad som beställd från Cardmarket');
+  ok(!/Bolt/.test($('#wants').value), 'beställt kort är inte med på Cardmarket-listan');
+  ok(w.S.decks[0].cards.find(c => c.name === 'Bolt').ord?.from === 'Cardmarket', 'sparas på kortet i leken');
+  $('.ord-list [data-arrived]').click(); await sleep(80);
+  ok(w.S.collection.Bolt === 1 && !w.S.decks[0].cards.find(c => c.name === 'Bolt').ord, 'Kommit: läggs i samlingen och beställningen tas bort');
 
   // --- Regler laddas när man öppnar dem (rules.js finns redan här, så den visas direkt) ---
   ok(!/rules\.js|sets\.js/.test([...d.querySelectorAll('script[src]')].map(s => s.src).join()), 'rules.js och sets.js laddas inte vid start');

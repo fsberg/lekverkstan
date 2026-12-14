@@ -396,6 +396,7 @@ async function api(req, res, url) {
         name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
         board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',
         ...(typeof c.cat === 'string' && c.cat ? { cat: c.cat.slice(0, 30) } : {}),
+        ...(c.ord && c.ord.q > 0 ? { ord: { q: Math.min(99, c.ord.q | 0), from: String(c.ord.from || '').slice(0, 40), at: String(c.ord.at || '').slice(0, 10) } } : {}),
       }));
       d.updated = Date.now(); save('decks.json', decks);
       return send(res, 200, d);
