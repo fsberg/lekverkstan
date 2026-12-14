@@ -84,7 +84,25 @@ function applyOp(s, op) {
     if (!(op.n in t) && Object.keys(t).length >= 12) return true;
     t[op.n] = Math.max(0, (t[op.n] || 0) + op.d); if (!t[op.n]) delete t[op.n];
   } else if (op.k === 'mark') { const m = s.marks = s.marks || {}, k = MARKS[op.j][0]; if (op.d > 0) m[k] = op.p; else if (m[k] === op.p) m[k] = null; }
+  if (op.k === 'life' || op.k === 'poison' || op.k === 'cmd') trackOut(s, op);
   return true;
+}
+// vem som åkt ut och i vilken ordning (sparas i matchens detaljer): { p, how, by }
+function trackOut(s, op) {
+  const p = s.players[op.p], out = s.out = Array.isArray(s.out) ? s.out : [];
+  const cmd21 = Object.entries(p.cmd || {}).find(([, v]) => v >= 21);
+  const dead = p.life <= 0 || p.poison >= 10 || !!cmd21, i = out.findIndex(x => x.p === op.p);
+  if (dead && i < 0) out.push({ p: op.p, how: cmd21 ? 'befal' : p.poison >= 10 ? 'gift' : 'liv', by: cmd21 ? +cmd21[0] : op.k === 'cmd' ? op.j : undefined });
+  else if (!dead && i >= 0) out.splice(i, 1);
+}
+// matchdetaljer för spelaren på plats me
+function lifeDetails(s, w, me) {
+  const out = s.out || [], n = s.players.length, names = out.map(x => s.players[x.p]?.name || '');
+  const d = { order: names };
+  if (w !== 'draw' && +w === me) d.place = 1;
+  const i = out.findIndex(x => x.p === me);
+  if (i >= 0) { d.place = n - i; d.how = out[i].how; if (out[i].by != null && out[i].by !== me && s.players[out[i].by]) d.by = s.players[out[i].by].name; }
+  return d;
 }
 // en ändring härifrån: gör den direkt och skicka den till de andra
 function lifeOp(p, k, d, j, n) {
@@ -556,7 +574,8 @@ async function lifeFinish(w, by) {
     const linked = !!(S.v10 && uids.every(Boolean) && uids[me] === S.profile?.id);
     try {
       const g = await api('/api/games', { method: 'POST', body: { deck_id: d.id, deck_name: d.name, result, players: s.players.length, match_id: linked ? mid : undefined,
-        opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min` } });
+        opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min`,
+        ...(S.v14 ? { details: lifeDetails(s, w, me) } : {}) } });
       S.games = [g, ...S.games.filter(x => x.id !== g.id)];
       let msg = 'Matchen är sparad';
       if (linked) {

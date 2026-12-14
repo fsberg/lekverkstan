@@ -30,6 +30,20 @@ let games = load('games.json', []);
 let trade = load('trade.json', {}); // lokalt: bara egen markering, ingen bytesbörs
 let wishlist = load('wishlist.json', []);
 let loans = load('loans.json', []);
+// v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
+const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
+  .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
+  .filter(e => Object.keys(e.c).length);
+const cleanDetails = o => {
+  if (!o || typeof o !== 'object') return {};
+  const r = {};
+  if (o.place >= 1 && o.place <= 10) r.place = o.place | 0;
+  if (o.round >= 1 && o.round <= 99) r.round = o.round | 0;
+  if (typeof o.by === 'string' && o.by.trim()) r.by = o.by.trim().slice(0, 40);
+  if (['liv', 'gift', 'befal', 'kombo', 'gav'].includes(o.how)) r.how = o.how;
+  if (Array.isArray(o.order)) r.order = o.order.slice(0, 10).map(x => String(x).slice(0, 40));
+  return r;
+};
 let valueLog = load('valuelog.json', []); // nyast först: [{ day, value_eur, cards, prices }]
 let colmeta = load('colmeta.json', {}); // { "Sol Ring": { added: 1730000000000, prints: [...] } }
 let settings = load('settings.json', { svenskaMagicUrl: 'https://www.svenskamagic.com/kortparmen/index.php?action=search&s_name={q}&tokens=1&special=1&basicland=1&order=name&n=1' });
@@ -310,7 +324,7 @@ function readBody(req) {
 
 async function api(req, res, url) {
   const p = url.pathname, m = req.method;
-  if (p === '/api/state' && m === 'GET') return send(res, 200, { decks, collection, trade, games, wishlist, loans, colmeta, v3: true, v4: true, v6: true, v7: true, profile: { name: '' }, cloud: false, settings });
+  if (p === '/api/state' && m === 'GET') return send(res, 200, { decks, collection, trade, games, wishlist, loans, colmeta, v3: true, v4: true, v6: true, v7: true, v14: true, profile: { name: '' }, cloud: false, settings });
   if (p === '/api/wishlist' && m === 'PUT') {
     const b = await readBody(req);
     const name = String(b.name || '').slice(0, 150);
@@ -355,7 +369,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/games' && m === 'POST') {
     const b = await readBody(req);
-    const g = { id: crypto.randomUUID(), deck_id: b.deck_id || null, deck_name: String(b.deck_name || 'Okänd lek').slice(0, 80), played_on: b.played_on || new Date().toISOString().slice(0, 10), result: ['win', 'loss', 'draw'].includes(b.result) ? b.result : 'loss', players: Math.max(2, Math.min(10, b.players | 0 || 2)), opponents: String(b.opponents || '').slice(0, 300), notes: String(b.notes || '').slice(0, 1000), created: new Date().toISOString() };
+    const g = { id: crypto.randomUUID(), deck_id: b.deck_id || null, deck_name: String(b.deck_name || 'Okänd lek').slice(0, 80), played_on: b.played_on || new Date().toISOString().slice(0, 10), result: ['win', 'loss', 'draw'].includes(b.result) ? b.result : 'loss', players: Math.max(2, Math.min(10, b.players | 0 || 2)), opponents: String(b.opponents || '').slice(0, 300), notes: String(b.notes || '').slice(0, 1000), details: cleanDetails(b.details), created: new Date().toISOString() };
     games.unshift(g); save('games.json', games);
     return send(res, 200, g);
   }
@@ -370,6 +384,7 @@ async function api(req, res, url) {
     if ('players' in b) g.players = Math.max(2, Math.min(10, b.players | 0 || 2));
     if ('opponents' in b) g.opponents = String(b.opponents || '').slice(0, 300);
     if ('notes' in b) g.notes = String(b.notes || '').slice(0, 1000);
+    if ('details' in b) g.details = cleanDetails(b.details);
     save('games.json', games); return send(res, 200, g);
   }
 
@@ -392,6 +407,7 @@ async function api(req, res, url) {
       if (typeof b.public === 'boolean') d.public = b.public;
       if (typeof b.built === 'boolean') d.built = b.built;
       if (Array.isArray(b.versions)) d.versions = b.versions.slice(0, 20);
+      if (Array.isArray(b.log)) d.log = cleanLog(b.log);
       if (Array.isArray(b.cards)) d.cards = b.cards.filter(c => c && c.name).map(c => ({
         name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
         board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',

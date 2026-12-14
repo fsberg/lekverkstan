@@ -17,6 +17,7 @@
     document.body.insertBefore(b, $('#app'));
   }
   Object.assign(S, st);
+  S.decks.forEach(markDeckBase); // ändringsloggen jämför mot läget vid start
   if (!S.cloud) $$('[data-nav=utforska]').forEach(a => a.remove());
   if (S.cloud && lifeState()?.room) roomJoin(lifeState().room);
   if (S.cloud && S.v13 && !S.offline && typeof loadTours === 'function') loadTours().then(updateBell);

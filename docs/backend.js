@@ -8,7 +8,22 @@
   if (local || !C.SUPABASE_URL) return;
 
   let sb, user;
-  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false;
+  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false;
+// v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
+  const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
+    .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
+    .filter(e => Object.keys(e.c).length);
+  const cleanDetails = o => {
+    if (!o || typeof o !== 'object') return {};
+    const r = {};
+    if (o.place >= 1 && o.place <= 10) r.place = o.place | 0;
+    if (o.round >= 1 && o.round <= 99) r.round = o.round | 0;
+    if (typeof o.by === 'string' && o.by.trim()) r.by = o.by.trim().slice(0, 40);
+    if (['liv', 'gift', 'befal', 'kombo', 'gav'].includes(o.how)) r.how = o.how;
+    if (Array.isArray(o.order)) r.order = o.order.slice(0, 10).map(x => String(x).slice(0, 40));
+    return r;
+  };
+
   const colQty = {}; // egna antal, för att veta när ett kort läggs till (sortering på senast inlagt)
   let tradeMap = {}; // egna bytesantal, så att antal aldrig sänks under det som är till byte
   const SM_DEFAULT = 'https://www.svenskamagic.com/kortparmen/index.php?action=search&s_name={q}&tokens=1&special=1&basicland=1&order=name&n=1';
@@ -259,6 +274,8 @@
       v12 = v11 && !(await sb.from('lv_groups').select('signup').limit(0)).error;
       // v13: turneringar i molnet
       v13 = v12 && !(await sb.from('lv_tournaments').select('id').limit(0)).error;
+      // v14: ändringslogg per lek och matchdetaljer
+      v14 = !(await sb.from('lv_decks').select('log').limit(0)).error && !(await sb.from('lv_games').select('details').limit(0)).error;
       // användare som går att välja som spelare (bara de som har ett namn)
       const us = v10 ? await sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500) : { data: [] };
       v7 = !ev.error && !sh.error;
@@ -273,7 +290,7 @@
         games: g.error ? [] : g.data,
         wishlist: w.error ? [] : w.data.map(wishOut),
         loans: l.error ? [] : l.data,
-        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13,
+        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14,
         users: (us.data || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
         colmeta: v4 ? Object.fromEntries(cm.data.map(r => [r.name, { added: Date.parse(r.added), prints: r.prints || [] }])) : {},
         profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants },
@@ -435,6 +452,7 @@
         deck_id: body.deck_id || null, deck_name: String(body.deck_name || 'Okänd lek').slice(0, 80),
         played_on: body.played_on || undefined, result: ['win', 'loss', 'draw'].includes(body.result) ? body.result : 'loss',
         players: Math.max(2, Math.min(10, body.players | 0 || 2)), opponents: String(body.opponents || '').slice(0, 300), notes: String(body.notes || '').slice(0, 1000),
+        ...(v14 && body.details ? { details: cleanDetails(body.details) } : {}),
       };
       // från livräknaren: samma match kan redan vara loggad åt mig av någon annan, då fylls leken i
       if (v10 && (/^liv-\d{1,16}$/.test(body.match_id || '') || (v12 && /^tur-\d{1,16}$/.test(body.match_id || '')))) {
@@ -459,6 +477,7 @@
       if ('players' in body) patch.players = Math.max(2, Math.min(10, body.players | 0 || 2));
       if ('opponents' in body) patch.opponents = String(body.opponents || '').slice(0, 300);
       if ('notes' in body) patch.notes = String(body.notes || '').slice(0, 1000);
+      if (v14 && 'details' in body) patch.details = cleanDetails(body.details);
       const { data, error } = await sb.from('lv_games').update(patch).eq('id', gm[1]).select().single();
       fail(error); return data;
     }
@@ -493,6 +512,7 @@
       if (typeof body.public === 'boolean') patch.public = body.public;
       if (typeof body.built === 'boolean') patch.built = body.built;
       if (Array.isArray(body.versions)) patch.versions = body.versions.slice(0, 20);
+      if (v14 && Array.isArray(body.log)) patch.log = cleanLog(body.log);
       if (Array.isArray(body.cards)) patch.cards = body.cards.filter(c => c && c.name).map(c => ({
         name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
         board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',

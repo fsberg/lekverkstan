@@ -84,7 +84,12 @@ function viewSets(code) {
       && (!q || s.name.toLowerCase().includes(q) || s.code === q));
     if (!shown.length) { box.innerHTML = '<div class="card empty">Inga set matchar.</div>'; return; }
     let year = '';
-    box.innerHTML = shown.slice(0, 400).map(s => {
+    // påbörjade set: de du tittat på och har kort ur, mest klara först
+    const started = !q ? list.map(s => { const nm = seen[s.code]?.names; const h = nm ? nm.filter(n => S.collection[n]).length : 0; return { s, h, n: nm?.length || 0 }; })
+      .filter(x => x.h && x.n).sort((a, b) => b.h / b.n - a.h / a.n).slice(0, 8) : [];
+    const startedHtml = started.length ? `<div class="card" style="margin-bottom:.8rem"><h2>Dina set</h2><div class="set-prog">${started.map(x => `<a href="#/set/${esc(x.s.code)}" class="set-prog-row">${x.s.icon ? `<img src="${esc(x.s.icon)}" alt="" class="set-icon">` : ''}<span class="set-prog-name">${esc(x.s.name)}</span><span class="bar"><span style="width:${Math.round(x.h / x.n * 100)}%"></span></span><span class="small muted">${x.h}/${x.n}</span></a>`).join('')}</div>
+      <p class="muted small">Set du har öppnat och har kort ur. Öppna ett set för att se vad som saknas och vad det kostar.</p></div>` : '';
+    box.innerHTML = startedHtml + shown.slice(0, 400).map(s => {
       const y = s.released.slice(0, 4), head = y !== year ? `<h3 class="set-year">${esc(y || 'Okänt år')}</h3>` : ''; year = y;
       const names = seen[s.code]?.names, have = names ? names.filter(n => S.collection[n]).length : null;
       return `${head}<a class="set-tile" href="#/set/${esc(s.code)}">${s.icon ? `<img src="${esc(s.icon)}" alt="" loading="lazy">` : '<span></span>'}
@@ -120,7 +125,8 @@ function viewSet(code) {
         <div class="seg" id="sfView">${[['bilder', 'Bilder'], ['lista', 'Lista']].map(([k, l]) => `<button data-v="${k}" class="${st.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       </div>
       <div id="setRes" style="margin-top:.8rem"><p class="muted">Hämtar korten från Scryfall…</p></div>
-    </div></div>`;
+    </div>
+    <div class="card" id="setDone" style="margin-top:.8rem" hidden></div></div>`;
   if (!meta && !loadSets.list) loadSets().then(() => location.hash === '#/set/' + code && render()).catch(() => {});
 
   const draw = () => {
@@ -132,6 +138,7 @@ function viewSet(code) {
     const here = {}; for (const c of cards) if (cls(c) !== 'lack') here[c.name] = true;
     const names = [...new Set(cards.map(c => c.name))], have = names.filter(n => here[n]).length;
     $('#setHave').innerHTML = names.length ? `Du har <b>${have}</b> av ${names.length} kort (${Math.round(have / names.length * 100)} %)` : '';
+    drawDone(cards, here);
     const q = st.q.trim().toLowerCase(), from = st.from === '' ? -1 : +st.from, to = st.to === '' ? Infinity : +st.to, min = +st.min || 0;
     let list = cards.filter(c => (!q || c.name.toLowerCase().includes(q)) && c.n >= from && c.n <= to && (!min || (c.val != null && sek(c.val) >= min))
       && (!st.rar || c.rarity === st.rar) && (st.own === 'alla' || (st.own === 'har' ? cls(c) !== 'lack' : !here[c.name])));
@@ -155,6 +162,41 @@ function viewSet(code) {
           <div class="small set-cap"><span class="muted">#${esc(c.cn)}</span> <span class="rar-${esc(c.rarity)}" title="${esc(RARITY_SV[c.rarity] || '')}">●</span> ${c.val != null ? krE(c.val) : ''}<span class="spacer"></span>${btns(c)}</div></li>`).join('')}</ul>`);
   };
 
+  // göra klart setet: vad som saknas, vad det kostar (billigaste versionen i setet) och knappar för att köpa
+  const drawDone = (cards, here) => {
+    const box = $('#setDone'); if (!box) return;
+    const dn = viewSet.done = viewSet.done || { mode: 'set', max: '', rar: [] };
+    const byName = {}; for (const c of cards) { const v = c.eur ?? c.eur_foil; if (!byName[c.name] || (v != null && (byName[c.name].v == null || v < byName[c.name].v))) byName[c.name] = { ...c, v }; }
+    const ownAny = n => (S.collection[n] || 0) > 0;
+    const lack = Object.values(byName).filter(c => !(dn.mode === 'set' ? here[c.name] : ownAny(c.name)))
+      .filter(c => !dn.rar.length || dn.rar.includes(c.rarity)).filter(c => !dn.max || c.v == null || sek(c.v) <= +dn.max)
+      .sort((a, b) => a.n - b.n);
+    const total = Object.keys(byName).length, sum = lack.reduce((a, c) => a + (c.v || 0), 0), noPrice = lack.filter(c => c.v == null).length;
+    const perR = {}; for (const c of lack) { const r = perR[c.rarity] ||= { n: 0, v: 0 }; r.n++; r.v += c.v || 0; }
+    box.hidden = false;
+    box.innerHTML = `<h2>Göra klart setet</h2>
+      <div class="row small" style="flex-wrap:wrap">
+        <div class="seg" id="sdMode"><button data-m="set" class="${dn.mode === 'set' ? 'on' : ''}">Version ur det här setet</button><button data-m="any" class="${dn.mode === 'any' ? 'on' : ''}">Vilken version som helst</button></div>
+        <label>Högst <input type="number" id="sdMax" min="0" placeholder="–" value="${esc(dn.max)}" style="width:5rem"> kr/kort</label>
+        <div class="seg" id="sdRar">${RARITY_ORDER.filter(r => perR[r] || dn.rar.includes(r) || cards.some(c => c.rarity === r)).map(r => `<button data-r="${r}" class="${dn.rar.includes(r) ? 'on' : ''}">${RARITY_SV[r]}</button>`).join('')}</div>
+      </div>
+      <p>${lack.length ? `Det saknas <b>${lack.length}</b> av ${total} kort${dn.max || dn.rar.length ? ' med de valen' : ''}. Billigaste versionerna kostar ca <b>${krE(sum)}</b>${noPrice ? ` (${noPrice} utan pris)` : ''}.` : `<b class="good">Du har alla ${dn.max || dn.rar.length ? 'kort med de valen' : 'kort i setet'}!</b>`}</p>
+      ${lack.length ? `<table class="small"><tbody>${RARITY_ORDER.filter(r => perR[r]).map(r => `<tr><td class="rar-${r}">${RARITY_SV[r]}</td><td class="num">${perR[r].n} kort</td><td class="num">${krE(perR[r].v)}</td></tr>`).join('')}</tbody></table>
+        <div class="row" style="margin-top:.6rem;flex-wrap:wrap"><button class="btn small" id="sdCopy">Kopiera lista för Cardmarket</button>${S.v3 ? `<button class="btn small" id="sdWish">♡ Lägg ${lack.length} på önskelistan</button>` : ''}<button class="btn small" id="sdShow">Visa bara de som saknas</button></div>` : ''}
+      <p class="muted small">${dn.mode === 'set' ? 'Räknar kort där du angett en version ur setet. Ex utan angiven version räknas på kortets första version här.' : 'Räknar alla kort du har, oavsett vilket set de kommer från.'} Priser från Cardmarket via Scryfall.</p>`;
+    $('#sdMode', box).onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; dn.mode = b.dataset.m; drawDone(cards, here); };
+    $('#sdRar', box).onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; dn.rar = dn.rar.includes(b.dataset.r) ? dn.rar.filter(x => x !== b.dataset.r) : [...dn.rar, b.dataset.r]; drawDone(cards, here); };
+    $('#sdMax', box).onchange = e => { dn.max = e.target.value; drawDone(cards, here); };
+    if ($('#sdCopy', box)) $('#sdCopy', box).onclick = () => navigator.clipboard.writeText(lack.map(c => `1 ${c.name}`).join('\n')).then(() => toast(`${lack.length} kort kopierade – klistra in under Wants på Cardmarket`));
+    if ($('#sdShow', box)) $('#sdShow', box).onclick = () => { st.own = 'saknas'; $$('#sfOwn button').forEach(x => x.classList.toggle('on', x.dataset.own === 'saknas')); draw(); $('#setRes').scrollIntoView({ behavior: 'smooth' }); };
+    if ($('#sdWish', box)) $('#sdWish', box).onclick = async () => {
+      if (lack.length > 40 && !confirm(`Lägga ${lack.length} kort på önskelistan?`)) return;
+      $('#sdWish', box).disabled = true;
+      let n = 0;
+      for (const c of lack) { if (S.wishlist.some(w => w.name === c.name)) continue; await ensureCards([c.name]).catch(() => {}); await addToWishlist(c.name, 1, true).catch(() => {}); n++; }
+      toast(`${n} kort lagda på önskelistan`); draw();
+    };
+  };
   const fail = e => { const b = $('#setRes'); if (b) b.innerHTML = `<div class="empty">Kunde inte hämta korten: ${esc(e.message)}</div>`; };
   if (setCache[code]) draw(); else loadSetCards(code).then(draw, fail);
 

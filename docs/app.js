@@ -55,8 +55,54 @@ async function ensureCards(names, fresh) {
 
 const saveDeckSoon = (() => {
   let t;
-  return deck => { clearTimeout(t); t = setTimeout(() => api('/api/decks/' + deck.id, { method: 'PUT', body: deck }).catch(e => toast('Kunde inte spara: ' + e.message)), 350); };
+  return deck => { logDeckChange(deck); clearTimeout(t); t = setTimeout(() => api('/api/decks/' + deck.id, { method: 'PUT', body: deck }).catch(e => toast('Kunde inte spara: ' + e.message)), 350); };
 })();
+// ---------- ändringslogg per lek (v14) ----------
+// Varje sparning jämförs med förra läget; ändringar samma dag slås ihop. deck.log = [{ d, c: { namn: +/-antal } }], nyast först.
+const logBase = new WeakMap();
+const deckCounts = deck => { const o = {}; for (const c of deck.cards) if (c.board !== 'maybe') o[c.name] = (o[c.name] || 0) + c.qty; return o; };
+const markDeckBase = deck => { if (deck && !logBase.has(deck)) logBase.set(deck, deckCounts(deck)); };
+function logDeckChange(deck) {
+  if (!S.v14 || !deck?.cards) return;
+  const before = logBase.get(deck), now = deckCounts(deck);
+  logBase.set(deck, now);
+  if (!before) return;
+  const diff = {};
+  for (const n of new Set([...Object.keys(before), ...Object.keys(now)])) { const v = (now[n] || 0) - (before[n] || 0); if (v) diff[n] = v; }
+  if (!Object.keys(diff).length) return;
+  const day = new Date().toISOString().slice(0, 10), log = Array.isArray(deck.log) ? deck.log : [];
+  let e = log[0]?.d === day ? log[0] : null;
+  if (!e) { e = { d: day, c: {} }; log.unshift(e); }
+  for (const [n, v] of Object.entries(diff)) { const t = (e.c[n] || 0) + v; if (t) e.c[n] = t; else delete e.c[n]; }
+  if (!Object.keys(e.c).length) log.shift();
+  deck.log = log.slice(0, 100);
+}
+function tabLog(deck, tab) {
+  if (!S.v14) { tab.innerHTML = '<div class="card empty">Ändringsloggen behöver en uppdatering av databasen (v14).</div>'; return; }
+  const log = deck.log || [], games = S.games.filter(g => g.deck_id === deck.id);
+  const rec = gs => { const r = deckRecord(gs); return gs.length ? `${r.n} ${r.n === 1 ? 'match' : 'matcher'}: <b>${r.win}</b> V – ${r.loss} F${r.draw ? ` – ${r.draw} O` : ''} <span class="muted">(${r.pct} %)</span>` : '<span class="muted">inga matcher</span>'; };
+  const after = (i) => games.filter(g => g.played_on >= log[i].d && (i === 0 || g.played_on < log[i - 1].d));
+  const before = log.length ? games.filter(g => g.played_on < log[log.length - 1].d) : [];
+  const chg = c => { const e = Object.entries(c), plus = e.filter(([, v]) => v > 0), minus = e.filter(([, v]) => v < 0);
+    return `${plus.length ? `<div class="good small">${plus.map(([n, v]) => `+${v} ${esc(n)}`).join(', ')}</div>` : ''}${minus.length ? `<div class="bad small">${minus.map(([n, v]) => `−${-v} ${esc(n)}`).join(', ')}</div>` : ''}`; };
+  // kort som kommit in: matcher sedan dess
+  const added = [];
+  for (let i = log.length - 1; i >= 0; i--) for (const [n, v] of Object.entries(log[i].c)) if (v > 0 && deck.cards.some(c => c.name === n && c.board !== 'maybe')) added.push({ name: n, d: log[i].d });
+  const seen = new Set(), recent = added.reverse().filter(x => !seen.has(x.name) && seen.add(x.name)).slice(0, 12)
+    .map(x => ({ ...x, r: deckRecord(games.filter(g => g.played_on >= x.d)) })).filter(x => x.r.n);
+  tab.innerHTML = `<div class="grid cols-2">
+    <div class="card"><h2>Ändringar</h2>
+      ${log.length ? `<ul class="chlog">${log.map((e, i) => `<li><div class="row"><b>${esc(e.d)}</b><span class="spacer"></span><span class="small">${rec(after(i))}</span></div>${chg(e.c)}</li>`).join('')}
+        ${before.length ? `<li><div class="row"><b class="muted">Innan loggen</b><span class="spacer"></span><span class="small">${rec(before)}</span></div></li>` : ''}</ul>`
+        : '<p class="muted">Inga ändringar loggade än. Från och med nu sparas allt du lägger till och tar bort, en rad per dag.</p>'}
+      <p class="muted small">Matcherna räknas från ändringens dag fram till nästa ändring. Kort i "Kanske" räknas inte.</p></div>
+    <div class="card" style="align-self:start"><h2>Nya kort och hur det gått</h2>
+      ${recent.length ? `<table class="small"><thead><tr><th>Kort</th><th>In</th><th class="num">Matcher sedan</th><th class="num">Vinst</th></tr></thead><tbody>${recent.map(x => `<tr><td>${esc(x.name)}</td><td class="muted">${esc(x.d)}</td><td class="num">${x.r.n}</td><td class="num"><b>${x.r.pct} %</b></td></tr>`).join('')}</tbody></table>
+        <p class="muted small">Hela lekens resultat sedan kortet kom in, inte bara matcher där kortet spelades.</p>` : '<p class="muted small">När du har bytt in kort och spelat matcher syns hur det gått här.</p>'}
+      ${games.length ? `<p class="small">Totalt med leken: ${rec(games)}</p>` : ''}</div>
+  </div>`;
+}
+
 async function setOwned(name, qty) {
   qty = Math.max(0, qty | 0);
   if (qty > (S.collection[name] || 0)) (S.colmeta[name] = S.colmeta[name] || { prints: [] }).added = Date.now();
@@ -659,6 +705,7 @@ function viewDeck(id) {
   setNav('lekar');
   const deck = S.decks.find(d => d.id === id);
   if (!deck) { $('#app').innerHTML = '<div class="empty">Leken finns inte. <a href="#/">Tillbaka</a></div>'; return; }
+  markDeckBase(deck);
   const missingInfo = deck.cards.filter(c => !S.cards[c.name] && !S.notFound.has(c.name)).map(c => c.name);
   if (missingInfo.length && !viewDeck.loading) {
     viewDeck.loading = true;
@@ -667,7 +714,7 @@ function viewDeck(id) {
   const commander = deck.format === 'commander';
   // fem flikar, några med underflikar
   const groups = [['Lista', [['lista', 'Lista']]], ['Förbättra', [['forbattra', 'Uppgradera'], ...(commander ? [['forslag', 'Förslag'], ['kombos', 'Kombos']] : [])]],
-    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['tokens', 'Tokens'], ['versioner', 'Versioner'], ['text', 'Import/Export']]]];
+    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['tokens', 'Tokens'], ...(S.v14 ? [['logg', 'Ändringar']] : []), ['versioner', 'Versioner'], ['text', 'Import/Export']]]];
   if (!groups.some(g => g[1].some(t => t[0] === S.tab))) S.tab = 'lista';
   const cur = groups.find(g => g[1].some(t => t[0] === S.tab));
   viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
@@ -715,7 +762,7 @@ function viewDeck(id) {
     S.tab = b.dataset.next; render();
   });
   const tab = $('#tab');
-  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText, tokens: tabTokens })[S.tab](deck, tab);
+  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText, tokens: tabTokens, logg: tabLog })[S.tab](deck, tab);
 }
 
 // --- Lista ---
@@ -1826,8 +1873,29 @@ function tabText(deck, tab) {
 }
 
 // --- Samling ---
+// ---------- pärmvy: samlingen som 3×3-sidor ----------
+const colorRank = n => {
+  const c = S.cards[n]; if (!c) return 9;
+  if (/Land/.test((c.type_line || '').split(' // ')[0])) return 8;
+  const cols = c.colors || [];
+  return !cols.length ? 7 : cols.length > 1 ? 6 : 'WUBRG'.indexOf(cols[0]);
+};
+function binderHtml(vrows, page) {
+  const pages = Math.max(1, Math.ceil(vrows.length / 9)), spread = Math.max(0, Math.min(page, Math.ceil(pages / 2) - 1));
+  const slot = r => {
+    const img = r.p ? printImg(r.p) : ownImg(r.n) || S.cards[r.n]?.image || scryImg(r.n);
+    return `<li class="${r.p?.foil ? 'foil-slot' : ''}" data-bopen="${esc(r.n)}" title="${esc(r.n)}${r.p ? ' – ' + esc(printLabel(r.p)) : ''}"><img loading="lazy" src="${esc(img)}" alt="${esc(r.n)}">${r.qty > 1 ? `<span class="b-qty">×${r.qty}</span>` : ''}${r.p?.foil ? '<span class="b-foil">✦</span>' : ''}</li>`;
+  };
+  const pg = i => i < pages ? `<div class="b-page"><ul>${vrows.slice(i * 9, i * 9 + 9).map(slot).join('')}${'<li class="b-empty"></li>'.repeat(Math.max(0, 9 - vrows.slice(i * 9, i * 9 + 9).length))}</ul><div class="muted small b-no">Sida ${i + 1}</div></div>` : '';
+  return `<div class="binder-nav row small"><button class="btn small" data-bpage="${spread - 1}" ${spread ? '' : 'disabled'}>← Bläddra</button><span class="spacer"></span>
+      <span class="muted">Sida ${spread * 2 + 1}${spread * 2 + 2 <= pages ? '–' + (spread * 2 + 2) : ''} av ${pages} · ${vrows.length} platser</span><span class="spacer"></span>
+      <button class="btn small" data-bpage="${spread + 1}" ${(spread + 1) * 2 < pages ? '' : 'disabled'}>Bläddra →</button></div>
+    <div class="binder">${pg(spread * 2)}${pg(spread * 2 + 1)}</div>
+    <p class="muted small">Varje version tar en plats. Sortera på Set eller Färg för att få samma ordning som i pärmen.</p>`;
+}
 function viewCollection() {
   setNav('samling');
+  if (viewCollection.binder == null) { try { viewCollection.binder = !!localStorage.getItem('lv-binder'); } catch { viewCollection.binder = false; } }
   const names = Object.keys(S.collection).sort((a, b) => a.localeCompare(b));
   const unknown = names.filter(n => !S.cards[n] && !S.notFound.has(n));
   if (unknown.length && !viewCollection.loading) {
@@ -1883,6 +1951,7 @@ function viewCollection() {
   if (nF) { const keep = vrows.filter(r => cardOk(r.n) && rowOk(r)); vrows.length = 0; vrows.push(...keep); }
   if (sortBy === 'varde') vrows.sort((a, b) => b.val - a.val);
   if (sortBy === 'antal') vrows.sort((a, b) => b.qty - a.qty);
+  if (sortBy === 'farg') vrows.sort((a, b) => colorRank(a.n) - colorRank(b.n) || (S.cards[a.n]?.cmc ?? 99) - (S.cards[b.n]?.cmc ?? 99) || a.n.localeCompare(b.n));
   if (sortBy === 'set') vrows.sort((a, b) => (a.p ? 0 : 1) - (b.p ? 0 : 1) || (a.p?.set || '').localeCompare(b.p?.set || '') || (parseInt(a.p?.cn) || 0) - (parseInt(b.p?.cn) || 0) || a.n.localeCompare(b.n));
   const setName = code => { try { return ((typeof loadSets === 'function' && loadSets.list) || JSON.parse(localStorage.getItem('lv-sets') || '{}').list || []).find(s => s.code === code)?.name || ''; } catch { return ''; } };
   const chip = (k, v, label, on) => `<button class="${on ? 'on' : ''}" data-${k}="${esc(v)}" aria-pressed="${on}">${label}</button>`;
@@ -1904,12 +1973,14 @@ function viewCollection() {
         ${S.v4 && noVer.length && show !== 'lan' ? `<div class="notice small"><span><b>${noVer.length}</b> kort saknar version</span><span class="spacer"></span><button class="btn small" id="verQueue">Ange versioner</button></div>` : ''}
         <div class="row small" style="margin-bottom:.6rem">
           <div class="seg" id="colShow"><button data-show="alla" class="${show === 'alla' ? 'on' : ''}">Alla</button><button data-show="oanvanda" class="${show === 'oanvanda' ? 'on' : ''}">Används inte i någon lek (${unused})</button>${nShared ? `<button data-show="delas" class="${show === 'delas' ? 'on' : ''}" title="Kort som flera lekar behöver men där du inte har så många att alla kan vara ihopplockade samtidigt">Räcker inte till alla lekar (${nShared})</button>` : ''}${S.cloud ? `<button data-show="byte" class="${show === 'byte' ? 'on' : ''}">Till byte (${Object.keys(S.trade).length})</button>` : ''}${S.v3 ? `<button data-show="lan" class="${show === 'lan' ? 'on' : ''}">Utlånat (${S.loans.length})</button>` : ''}</div>
-          ${show !== 'lan' ? `<label>Sortera <select id="colSort">${[['namn', 'Namn'], ['varde', 'Värde'], ...(S.v4 ? [['senast', 'Senast inlagt'], ['set', 'Set']] : []), ['antal', 'Antal']].map(([v, l]) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+          ${show !== 'lan' ? `<label>Sortera <select id="colSort">${[['namn', 'Namn'], ['varde', 'Värde'], ['farg', 'Färg'], ...(S.v4 ? [['senast', 'Senast inlagt'], ['set', 'Set']] : []), ['antal', 'Antal']].map(([v, l]) => `<option value="${v}" ${sortBy === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+          ${show !== 'lan' ? `<div class="seg" id="colMode"><button data-mode="tabell" class="${viewCollection.binder ? '' : 'on'}">☰ Lista</button><button data-mode="parm" class="${viewCollection.binder ? 'on' : ''}">▦ Pärm</button></div>` : ''}
           ${show !== 'lan' ? `<button class="btn small${nF ? ' primary' : ''}" id="fToggle" aria-expanded="${!!viewCollection.fOpen}">Filter${nF ? ` (${nF})` : ''} ${viewCollection.fOpen ? '▴' : '▾'}</button>` : ''}</div>
         ${show !== 'lan' ? filterHtml : ''}
         ${show === 'lan' ? `${S.loans.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th>Hos</th><th>Sedan</th><th></th></tr></thead><tbody>${loanRows}</tbody></table></div>` : '<p class="muted">Inga utlånade kort.</p>'}
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
+        : vrows.length && viewCollection.binder ? binderHtml(vrows, viewCollection.page || 0)
         : vrows.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
           ${(() => { const seen = new Set(); return vrows.map((r, k) => {
             // versioner av samma kort i följd delar Typ, I lekar och Till byte (en cell som spänner över raderna)
@@ -1933,13 +2004,19 @@ function viewCollection() {
         <p class="muted small">Antalen läggs ovanpå det du redan har.</p></div></div>
     </div></div>`;
   $('#scanTop').onclick = () => scanModal();
+  if ($('#valPer')) $('#valPer').onclick = e => { const b = e.target.closest('[data-per]'); if (!b) return; valueCard.per = +b.dataset.per; render(); };
+  $$('[data-totrade]').forEach(b => b.onclick = async () => {
+    const n = b.dataset.totrade, q = S.collection[n] || 1;
+    try { await api('/api/trade', { method: 'PUT', body: { [n]: q } }); S.trade[n] = q; toast(`${n} ligger nu till byte`); render(); }
+    catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
+  });
   // gå igenom korten som saknar version, ett i taget
   if ($('#verQueue')) $('#verQueue').onclick = () => {
     const list = noVer.slice(), step = i => i >= list.length ? (closeModal(), render()) : versionPicker(list[i], null, { pos: `${i + 1} av ${list.length}`, last: i === list.length - 1, next: () => step(i + 1) });
     step(0);
   };
   hookTips($('#app'));
-  if ($('#colSort')) $('#colSort').onchange = e => { viewCollection.sort = e.target.value; render(); };
+  if ($('#colSort')) $('#colSort').onchange = e => { viewCollection.sort = e.target.value; viewCollection.page = 0; render(); };
   if ($('#fToggle')) $('#fToggle').onclick = () => { viewCollection.fOpen = !viewCollection.fOpen; render(); };
   if ($('#colF')) {
     $('#colF').onclick = e => {
@@ -1987,6 +2064,9 @@ function viewCollection() {
     render();
   });
   $('#col').addEventListener('click', e => {
+    const md = e.target.closest('[data-mode]'); if (md) { viewCollection.binder = md.dataset.mode === 'parm'; viewCollection.page = 0; try { localStorage.setItem('lv-binder', viewCollection.binder ? '1' : ''); } catch {} return render(); }
+    const bp = e.target.closest('[data-bpage]'); if (bp) { viewCollection.page = +bp.dataset.bpage; render(); return $('#colMode')?.scrollIntoView({ block: 'nearest' }); }
+    const bo = e.target.closest('[data-bopen]'); if (bo) return cardModal(bo.dataset.bopen);
     const v = e.target.closest('[data-ver]'); if (v) { e.preventDefault(); versionPicker(v.closest('tr').dataset.name); return; }
     const sb = e.target.closest('[data-show]'); if (sb) { viewCollection.show = sb.dataset.show; return render(); }
     const bk = e.target.closest('[data-back]'); if (bk) { returnLoan(bk.dataset.back).then(render); return; }
@@ -2682,7 +2762,7 @@ function viewGames(sub, arg) {
         <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
           ${S.games.slice(0, 100).map(g => `<tr><td class="small">${esc(g.played_on)}</td><td>${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
             <td><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players} sp.</span></td>
-            <td class="small">${esc(g.opponents)}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
+            <td class="small">${esc(g.opponents)}${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
             <td style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
       </div>
       <div class="card" style="align-self:start"><h2>Logga en match</h2>
@@ -2693,19 +2773,21 @@ function viewGames(sub, arg) {
         <div class="seg" id="gRes" style="margin:.4rem 0"><button data-r="win" class="on">Vinst</button><button data-r="loss">Förlust</button><button data-r="draw">Oavgjort</button></div>
         <p><input type="text" id="gOpp" placeholder="Mot vilka? T.ex. Jonte (Atraxa), Kalle (Krenko)" style="width:100%" maxlength="300"></p>
         <p><input type="text" id="gNotes" placeholder="Anteckning (valfritt)" style="width:100%" maxlength="1000"></p>
+        ${detailsFields('g')}
         <p class="row"><span class="spacer"></span><button class="btn primary" id="gSave">Spara match</button></p>
         <p class="muted small">${S.cloud && S.v7 ? 'Spelloggen är privat om du inte väljer att visa den i Topplistan. Anteckningar syns aldrig.' : 'Spelloggen är privat, ingen annan ser den.'}</p></div>
     </div></div>`;
   let result = 'win';
   $('#gDeck').onchange = e => { $('#gOtherWrap').hidden = !!e.target.value; };
   $('#gDeck').dispatchEvent(new Event('change'));
+  if (S.v14) wireDetails(document, 'g', $('#gOpp'), $('#gPlayers'));
   $('#gRes').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; result = b.dataset.r; $$('#gRes button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#gSave').onclick = async () => {
     const id = $('#gDeck').value, d = S.decks.find(x => x.id === id);
     const deck_name = d ? d.name : $('#gOther').value.trim();
     if (!deck_name) return toast('Skriv lekens namn');
     try {
-      const g = await api('/api/games', { method: 'POST', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#gDate').value || today, result, players: +$('#gPlayers').value || 2, opponents: $('#gOpp').value.trim(), notes: $('#gNotes').value.trim() } });
+      const g = await api('/api/games', { method: 'POST', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#gDate').value || today, result, players: +$('#gPlayers').value || 2, opponents: $('#gOpp').value.trim(), notes: $('#gNotes').value.trim(), details: readDetails(document, 'g', result) } });
       S.games.unshift(g); S.games.sort((a, b) => (b.played_on > a.played_on ? 1 : b.played_on < a.played_on ? -1 : 0));
       toast('Matchen är sparad'); render();
     } catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
@@ -2732,7 +2814,9 @@ function editGame(id) {
     <div class="seg" id="eRes" style="margin:.4rem 0">${Object.entries(RES_SV).map(([k, v]) => `<button data-r="${k}" class="${k === g.result ? 'on' : ''}">${v}</button>`).join('')}</div>
     <p><input type="text" id="eOpp" placeholder="Mot vilka?" style="width:100%" maxlength="300" value="${esc(g.opponents || '')}"></p>
     <p><input type="text" id="eNotes" placeholder="Anteckning (valfritt)" style="width:100%" maxlength="1000" value="${esc(g.notes || '')}"></p>
+    ${detailsFields('e', g)}
     <p class="row"><span class="spacer"></span><button class="btn" data-close>Avbryt</button><button class="btn primary" id="eSave">Spara</button></p>`, box => {
+    if (S.v14) wireDetails(box, 'e', $('#eOpp', box), $('#ePlayers', box));
     $('#eDeck', box).onchange = e => { $('#eOtherWrap', box).hidden = !!e.target.value; };
     $('#eRes', box).onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; result = b.dataset.r; $$('#eRes button', box).forEach(x => x.classList.toggle('on', x === b)); };
     $('#eSave', box).onclick = async () => {
@@ -2740,13 +2824,67 @@ function editGame(id) {
       const deck_name = d ? d.name : $('#eOther', box).value.trim();
       if (!deck_name) return toast('Välj lek eller skriv lekens namn');
       try {
-        const n = await api('/api/games/' + id, { method: 'PUT', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#eDate', box).value, result, players: +$('#ePlayers', box).value || 2, opponents: $('#eOpp', box).value.trim(), notes: $('#eNotes', box).value.trim() } });
+        const n = await api('/api/games/' + id, { method: 'PUT', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#eDate', box).value, result, players: +$('#ePlayers', box).value || 2, opponents: $('#eOpp', box).value.trim(), notes: $('#eNotes', box).value.trim(), details: readDetails(box, 'e', result, g.details || {}) } });
         S.games = S.games.map(x => (x.id === id ? { ...x, ...n } : x)).sort((a, b) => (b.played_on > a.played_on ? 1 : b.played_on < a.played_on ? -1 : 0));
         closeModal(); toast('Matchen är ändrad'); render();
       } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
     };
   });
 }
+
+
+// analys: placering och vem som slår ut dig (matcher med detaljer)
+function outCard(games) {
+  if (!S.v14) return '';
+  const det = games.filter(g => g.details && (g.details.place || g.details.by || g.details.round));
+  if (!det.length) return '<div class="card"><h2>Hur du åker ut</h2><p class="muted small">Fyll i "Mer om matchen" när du loggar, eller spela med livräknaren, så syns placering och vem som slår ut dig här.</p></div>';
+  const pl = det.filter(g => g.details.place), avg = pl.length ? (pl.reduce((a, g) => a + g.details.place, 0) / pl.length) : 0;
+  const rd = det.filter(g => g.details.round && g.result !== 'win'), avgR = rd.length ? rd.reduce((a, g) => a + g.details.round, 0) / rd.length : 0;
+  const by = {}, how = {};
+  for (const g of det) { if (g.details.by) by[g.details.by] = (by[g.details.by] || 0) + 1; if (g.details.how) how[g.details.how] = (how[g.details.how] || 0) + 1; }
+  const outs = det.filter(g => g.details.by).length;
+  const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const places = {}; for (const g of pl) places[g.details.place] = (places[g.details.place] || 0) + 1;
+  return `<div class="card"><h2>Hur du åker ut</h2>
+    <p class="small">${pl.length ? `Snittplacering <b>${avg.toLocaleString('sv-SE', { maximumFractionDigits: 1 })}</b> (${pl.length} matcher)` : ''}${avgR ? ` · utslagen i snitt runda <b>${avgR.toLocaleString('sv-SE', { maximumFractionDigits: 1 })}</b>` : ''}</p>
+    ${pl.length ? `<div class="places">${Object.keys(places).sort((a, b) => a - b).map(p => `<span class="pill">${p}:${p <= 2 ? 'a' : 'e'} × ${places[p]}</span>`).join(' ')}</div>` : ''}
+    ${top.length ? `<h3>Slår ut dig oftast</h3><table class="small"><tbody>${top.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${c} ${c === 1 ? 'gång' : 'gånger'}</td><td class="num muted">${Math.round(c / outs * 100)} %</td></tr>`).join('')}</tbody></table>` : ''}
+    ${Object.keys(how).length ? `<p class="small muted">Sätt: ${Object.entries(how).sort((a, b) => b[1] - a[1]).map(([k, c]) => `${HOW_SV[k]} ${c}`).join(' · ')}</p>` : ''}</div>`;
+}
+
+// ---------- matchdetaljer (v14): placering, utslagen av, runda, hur ----------
+const HOW_SV = { liv: 'Liv', gift: 'Gift', befal: 'Befälhavarskada', kombo: 'Kombo', gav: 'Gav upp' };
+function detailsFields(px, g = {}) {
+  if (!S.v14) return '';
+  const det = g.details || {}, n = Math.max(2, g.players || 4);
+  return `<details class="gdet" ${det.place || det.by || det.round || det.how ? 'open' : ''}><summary class="small">Mer om matchen (valfritt)</summary>
+    <div class="row small" style="margin-top:.4rem;flex-wrap:wrap">
+      <label>Placering<br><select id="${px}Place"><option value="">–</option>${Array.from({ length: 10 }, (_, i) => i + 1).map(i => `<option value="${i}" ${det.place === i ? 'selected' : ''} ${i > n ? 'hidden' : ''}>${i === 1 ? '1:a (vann)' : i + (i === 2 ? ':a' : ':e')}</option>`).join('')}</select></label>
+      <label>Utslagen i runda<br><input type="number" id="${px}Round" min="1" max="99" value="${det.round || ''}" style="width:5rem"></label>
+      <label>Hur<br><select id="${px}How"><option value="">–</option>${Object.entries(HOW_SV).map(([k, v]) => `<option value="${k}" ${det.how === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label style="flex:1;min-width:9rem">Utslagen av<br><input type="text" id="${px}By" list="${px}ByList" maxlength="40" value="${esc(det.by || '')}" placeholder="Namn" style="width:100%"><datalist id="${px}ByList"></datalist></label>
+    </div>${det.order?.length ? `<p class="muted small">Utslagsordning: ${det.order.map(esc).join(' → ')}</p>` : ''}</details>`;
+}
+function readDetails(box, px, result, old = {}) {
+  if (!S.v14 || !$('#' + px + 'Place', box)) return undefined;
+  const v = id => $('#' + px + id, box)?.value.trim();
+  const d = {};
+  if (old.order) d.order = old.order;
+  const place = +v('Place') || (result === 'win' ? 1 : 0);
+  if (place) d.place = place;
+  if (+v('Round')) d.round = +v('Round');
+  if (v('How') && result !== 'win') d.how = v('How');
+  if (v('By') && result !== 'win') d.by = v('By');
+  return d;
+}
+function wireDetails(box, px, oppInput, playersInput) {
+  const fill = () => {
+    const dl = $('#' + px + 'ByList', box); if (dl) dl.innerHTML = parseOpps(oppInput.value).map(o => `<option value="${esc(o.name)}">`).join('');
+    const n = +playersInput.value || 4; $$('#' + px + 'Place option', box).forEach(o => { if (o.value) o.hidden = +o.value > n; });
+  };
+  oppInput.addEventListener('input', fill); playersInput.addEventListener('input', fill); fill();
+}
+const detText = d => !d ? '' : [d.place ? `${d.place}:${d.place <= 2 ? 'a' : 'e'} plats` : '', d.by ? `utslagen av ${d.by}` : '', d.round ? `runda ${d.round}` : '', d.how ? HOW_SV[d.how]?.toLowerCase() : ''].filter(Boolean).join(', ');
 
 // ---------- lekanalys ----------
 // Motståndare skrivs som "Jonte (Atraxa), Kalle (Krenko)": namnet före parentesen, befälhavaren i den.
@@ -2824,6 +2962,7 @@ function viewAnalysis(sel) {
         <div class="card"><h2>Form</h2><div class="formrow">${form(asc.slice(-30))}</div><p class="muted small">De senaste ${Math.min(30, asc.length)} matcherna, äldst till vänster. Grön vinst, röd förlust, grå oavgjort.</p></div>
         ${perDeck.length ? `<div class="card"><h2>Per lek</h2>${table(perDeck, 'Lek')}</div>` : ''}
         <div class="card"><h2>Antal spelare</h2>${table(byPl, 'Spelare')}</div>
+        ${outCard(games)}
         ${byBr.length ? `<div class="card"><h2>Per bracket</h2>${table(byBr, 'Din leks bracket')}<p class="muted small">Bracket som leken har nu, uppskattad av Manakeep.</p></div>` : ''}
         <div class="card"><h2>Per månad</h2>${table(months, 'Månad')}</div>
       </div>
@@ -3188,12 +3327,12 @@ function alarmNotes() {
 function backupData() {
   return {
     app: 'lekverkstan', version: 1, exported: new Date().toISOString(),
-    decks: S.decks.map(d => ({ id: d.id, name: d.name, format: d.format, notes: d.notes || '', cards: d.cards, versions: d.versions || [], built: !!d.built })),
+    decks: S.decks.map(d => ({ id: d.id, name: d.name, format: d.format, notes: d.notes || '', cards: d.cards, versions: d.versions || [], built: !!d.built, log: d.log || [] })),
     collection: S.collection, trade: S.trade || {},
     prints: Object.fromEntries(Object.entries(S.colmeta || {}).filter(([, m]) => m?.prints?.length).map(([n, m]) => [n, m.prints])),
     wishlist: S.wishlist.map(w => ({ name: w.name, qty: w.qty, max_price: w.max_price ?? null })),
     loans: S.loans.map(l => ({ name: l.name, qty: l.qty, borrower: l.borrower, lent_on: l.lent_on, note: l.note || '' })),
-    games: S.games.map(g => ({ deck_id: g.deck_id, deck_name: g.deck_name, played_on: g.played_on, result: g.result, players: g.players, opponents: g.opponents || '', notes: g.notes || '' })),
+    games: S.games.map(g => ({ deck_id: g.deck_id, deck_name: g.deck_name, played_on: g.played_on, result: g.result, players: g.players, opponents: g.opponents || '', notes: g.notes || '', details: g.details || {} })),
   };
 }
 function downloadBackup() {
@@ -3228,7 +3367,7 @@ async function runRestore(plan, step) {
   for (const d of plan.decks) {
     const nd = await api('/api/decks', { method: 'POST', body: { name: d.name, format: d.format } });
     idMap[d.id] = nd.id;
-    await api('/api/decks/' + nd.id, { method: 'PUT', body: { name: d.name, format: d.format === 'modern' ? 'modern' : 'commander', notes: String(d.notes || ''), cards: d.cards, versions: Array.isArray(d.versions) ? d.versions : [], ...(S.v6 ? { built: !!d.built } : {}) } });
+    await api('/api/decks/' + nd.id, { method: 'PUT', body: { name: d.name, format: d.format === 'modern' ? 'modern' : 'commander', notes: String(d.notes || ''), cards: d.cards, versions: Array.isArray(d.versions) ? d.versions : [], ...(S.v6 ? { built: !!d.built } : {}), ...(S.v14 && Array.isArray(d.log) ? { log: d.log } : {}) } });
     step();
   }
   if (Object.keys(plan.col).length) { await api('/api/collection', { method: 'PUT', body: plan.col }); step(); }
@@ -3576,6 +3715,25 @@ function planDeckCards(p) {
     ...[...p.spells, ...p.lands, ...p.missing].map(name => ({ name, qty: 1, board: 'main' })),
     ...Object.entries(p.basics).map(([name, qty]) => ({ name, qty, board: 'main' }))];
 }
+// kortpoolen: alla kort i samlingen som passar befälhavaren, med EDHREC-andel, grupperade på typ
+function poolHtml(p, st) {
+  const info = S.cards[p.cmd], id = info?.color_identity || [], edh = st.edh;
+  const sc = {}; for (const l of edh?.lists || []) for (const c of l.cards) { const k = c.name.split(' // ')[0]; sc[k] = Math.max(sc[k] || 0, c.incl || 0); }
+  const incl = n => sc[n.split(' // ')[0]] || 0;
+  const inDecks = n => S.decks.filter(dk => dk.cards.some(c => c.name === n && c.board !== 'maybe')).map(dk => dk.name);
+  const fits = n => n !== p.cmd && !BASICS.has(n) && S.cards[n]?.legalities?.commander === 'legal' && (S.cards[n].color_identity || []).every(x => id.includes(x));
+  const all = Object.keys(S.collection).filter(fits), freeL = all.filter(n => free(n) > 0), list = st.poolAll ? all : freeL;
+  const groups = {};
+  for (const n of list) (groups[mainType(S.cards[n])] ||= []).push(n);
+  const order = [...TYPE_ORDER, 'Other'].filter(t => groups[t]);
+  return `<div class="card" id="poolBox" style="margin-top:1rem"><div class="row"><h2 style="margin:0">Kortpool för ${esc(p.cmd)}</h2><span class="spacer"></span>
+      <div class="seg small"><button data-pool="lediga" class="${st.poolAll ? '' : 'on'}">Lediga (${freeL.length})</button><button data-pool="alla" class="${st.poolAll ? 'on' : ''}">Alla jag har (${all.length})</button></div></div>
+    <p class="muted small">Kort i samlingen som passar färgerna. ${edh ? 'Procenten är hur stor andel av lekarna på EDHREC med den här befälhavaren som har kortet.' : ''} ${st.poolAll ? 'Kort som sitter i ihopbyggda lekar visas med lekens namn.' : ''}</p>
+    <div class="pool">${order.map(t => `<section><h3>${esc(TYPE_SV[t] || t)} <span class="muted small">(${groups[t].length})</span></h3><ul class="pool-list">${groups[t].sort((a, b) => incl(b) - incl(a) || a.localeCompare(b)).map(n => {
+      const dks = st.poolAll && free(n) <= 0 ? inDecks(n) : [];
+      return `<li data-popen="${esc(n)}"><span data-img="${esc(ownImg(n))}">${esc(n)}</span>${dks.length ? ` <span class="muted small">i ${esc(dks.join(', '))}</span>` : ''}<span class="spacer"></span>${incl(n) ? `<span class="small ${incl(n) >= 30 ? 'good' : 'muted'}">${Math.round(incl(n))} %</span>` : ''}</li>`;
+    }).join('')}</ul></section>`).join('') || '<p class="muted">Inga kort i samlingen passar.</p>'}</div></div>`;
+}
 function viewBuild() {
   setNav('lekar');
   const st = viewBuild.st || (viewBuild.st = {});
@@ -3586,7 +3744,10 @@ function viewBuild() {
     ensureCards(names).catch(e => toast(e.message)).finally(() => { viewBuild.loading = false; render(); });
     return;
   }
-  const options = names.filter(n => S.cards[n]?.commander_ok && free(n) > 0).sort((a, b) => a.localeCompare(b));
+  // hur många lediga kort i samlingen som passar varje befälhavare (färgidentitet och lagligt i Commander)
+  const fitCount = cmd => { const id = S.cards[cmd]?.color_identity || []; return names.filter(n => n !== cmd && !BASICS.has(n) && free(n) > 0 && S.cards[n]?.legalities?.commander === 'legal' && (S.cards[n].color_identity || []).every(x => id.includes(x))).length; };
+  const options = names.filter(n => S.cards[n]?.commander_ok && free(n) > 0).map(n => ({ n, fit: fitCount(n) })).sort((a, b) => b.fit - a.fit || a.n.localeCompare(b.n)).map(x => x.n);
+  const fitOf = Object.fromEntries(options.map(n => [n, fitCount(n)]));
   const p = st.plan;
   const counts = p ? roleCounts({ cards: planDeckCards(p) }) : null;
   const missVal = p ? p.missing.reduce((a, n) => a + (S.cards[n]?.eur || 0), 0) : 0;
@@ -3594,7 +3755,7 @@ function viewBuild() {
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card"><h2>Välj befälhavare</h2>
         <div class="add-bar" id="bdCmd"></div>
-        ${options.length ? `<p class="small muted" style="margin-bottom:.3rem">Befälhavare du har lediga:</p><div class="row small">${options.slice(0, 60).map(n => `<button class="btn small ${st.cmd === n ? 'primary' : ''}" data-bcmd="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
+        ${options.length ? `<p class="small muted" style="margin-bottom:.3rem">Befälhavare du har lediga, flest passande kort först:</p><div class="row small">${options.slice(0, 60).map(n => `<button class="btn small ${st.cmd === n ? 'primary' : ''}" data-bcmd="${esc(n)}" title="${fitOf[n]} lediga kort i samlingen passar">${esc(n)} <span class="muted">${fitOf[n]}</span></button>`).join('')}</div>` : ''}
         <p class="muted small">Kort i ihopbyggda lekar räknas inte som lediga. Bara Commander just nu.</p>
         ${st.busy ? '<p class="muted">Bygger…</p>' : ''}
       </div>
@@ -3608,7 +3769,12 @@ function viewBuild() {
           <p><b>Från samlingen:</b> ${[...p.spells, ...p.lands].map(esc).join(', ') || '–'}</p>
           ${p.missing.length ? `<p><b>Att skaffa:</b> ${p.missing.map(esc).join(', ')}</p>` : ''}
           <p><b>Basländer:</b> ${Object.entries(p.basics).map(([n, q]) => `${q} ${esc(n)}`).join(', ') || '–'}</p></details>` : '<p class="muted">Välj en befälhavare så föreslår jag en lek av kort du har lediga.</p>'}</div>
-    </div>`;
+    </div>
+    ${p ? poolHtml(p, st) : ''}`;
+  if ($('#poolBox')) $('#poolBox').onclick = e => {
+    const t = e.target.closest('[data-pool]'); if (t) { st.poolAll = t.dataset.pool === 'alla'; return render(); }
+    const o = e.target.closest('[data-popen]'); if (o) cardModal(o.dataset.popen);
+  };
   const choose = async name => {
     st.cmd = name; st.busy = true; st.plan = null; render();
     try {
@@ -3617,7 +3783,7 @@ function viewBuild() {
       const edh = await edhrecFor([name]).catch(() => null);
       const pop = (edh?.lists || []).flatMap(l => l.cards.map(c => c.name));
       await ensureCards(pop.filter(n => !BASICS.has(n))).catch(() => {});
-      st.plan = buildPlan(name, edh);
+      st.plan = buildPlan(name, edh); st.edh = edh;
     } catch (e) { toast(e.message, 4000); }
     st.busy = false; render();
   };
@@ -3666,9 +3832,9 @@ function lineChart(pts, title) {
     <text x="0" y="${H - 5}">${esc(pts[0].day)}</text><text x="${W}" y="${H - 5}" text-anchor="end">${esc(last.day)}</text></svg><div class="tip" hidden></div></div>`;
 }
 // störst prisändring per kort mellan senaste mätningen och den som ligger närmast 30 dagar bakåt
-function priceMoves(log) {
+function priceMoves(log, days = 30) {
   if (!log || log.length < 2) return [];
-  const now = log[0], cut = Date.parse(now.day) - 30 * 864e5;
+  const now = log[0], cut = Date.parse(now.day) - days * 864e5;
   const then = log.find(x => Date.parse(x.day) <= cut) || log[log.length - 1];
   return Object.keys(now.prices || {}).filter(n => then.prices?.[n] != null && then.prices[n] !== now.prices[n])
     .map(n => ({ name: n, from: then.prices[n], to: now.prices[n], diff: now.prices[n] - then.prices[n], since: then.day }));
@@ -3678,14 +3844,23 @@ function valueCard() {
   const log = S.valueLog;
   if (!log) return '<div class="card"><h2>Värdeutveckling</h2><p class="muted small">Hämtar…</p></div>';
   if (log.length < 2) return '<div class="card"><h2>Värdeutveckling</h2><p class="small">Värdet sparas en gång per dygn. Kurvan visas när det finns två mätningar.</p></div>';
-  const asc = log.slice(0, 365).reverse(), pts = asc.map(x => ({ day: x.day, v: x.value_eur, cards: x.cards }));
-  const diff = pts[pts.length - 1].v - pts[0].v, moves = priceMoves(log);
+  const per = valueCard.per || 30, cut = Date.parse(log[0].day) - per * 864e5;
+  const inPer = per >= 365 ? log.slice(0, 365) : log.filter(x => Date.parse(x.day) >= cut);
+  const asc = (inPer.length >= 2 ? inPer : log.slice(0, 2)).slice().reverse(), pts = asc.map(x => ({ day: x.day, v: x.value_eur, cards: x.cards }));
+  const diff = pts[pts.length - 1].v - pts[0].v, moves = priceMoves(log, per);
+  // prisändring på kort som fanns med i båda mätningarna (utan nya kort)
+  const priceDiff = moves.reduce((a, m) => a + m.diff * (S.collection[m.name] || 1), 0);
+  const inDeck = new Set(S.decks.flatMap(dk => dk.cards.filter(c => c.board !== 'maybe').map(c => c.name)));
+  const tradeIdeas = moves.filter(m => m.diff > 0 && S.collection[m.name] && !inDeck.has(m.name) && !(S.trade[m.name] > 0) && m.to >= m.from * 1.2 && sek(m.diff) >= 10)
+    .sort((a, b) => b.diff - a.diff).slice(0, 5);
   const up = moves.filter(m => m.diff > 0).sort((a, b) => b.diff - a.diff).slice(0, 5), down = moves.filter(m => m.diff < 0).sort((a, b) => a.diff - b.diff).slice(0, 5);
-  const row = m => `<tr><td>${esc(m.name)}</td><td class="num ${m.diff > 0 ? 'good' : 'warn'}">${m.diff > 0 ? '+' : '−'}${krE(Math.abs(m.diff))}</td></tr>`;
-  return `<div class="card"><h2>Värdeutveckling</h2>
-    <p class="small"><b>${diff >= 0 ? '+' : '−'}${krE(Math.abs(diff))}</b> sedan ${esc(pts[0].day)}</p>
+  const row = m => `<tr><td>${esc(m.name)}</td><td class="num muted">${krE(m.from)} → ${krE(m.to)}</td><td class="num ${m.diff > 0 ? 'good' : 'warn'}">${m.diff > 0 ? '+' : '−'}${krE(Math.abs(m.diff))}</td><td class="num muted">${m.from ? (m.diff > 0 ? '+' : '') + Math.round(m.diff / m.from * 100) + ' %' : ''}</td></tr>`;
+  return `<div class="card" id="valCard"><div class="row"><h2 style="margin:0">Värdeutveckling</h2><span class="spacer"></span>
+      <div class="seg small" id="valPer">${[[7, 'Vecka'], [30, 'Månad'], [365, 'År']].map(([k, l]) => `<button data-per="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <p class="small"><b>${diff >= 0 ? '+' : '−'}${krE(Math.abs(diff))}</b> sedan ${esc(pts[0].day)}${moves.length ? ` · varav prisändringar <b class="${priceDiff >= 0 ? 'good' : 'warn'}">${priceDiff >= 0 ? '+' : '−'}${krE(Math.abs(priceDiff))}</b>` : ''}</p>
     ${lineChart(pts, p => `${p.day}: ${krE(p.v)}, ${p.cards} kort`)}
-    <p class="muted small">Kurvan stiger också när du lägger till kort.</p>
+    <p class="muted small">Kurvan stiger också när du lägger till kort. "Prisändringar" räknar bara kort du hade vid båda mätningarna.</p>
+    ${tradeIdeas.length ? `<h3>Bra att byta bort</h3><p class="muted small">Har stigit mycket och sitter inte i någon lek.</p><table class="small"><tbody>${tradeIdeas.map(m => `<tr><td>${esc(m.name)}</td><td class="num good">+${Math.round(m.diff / m.from * 100)} %</td><td class="num">${krE(m.to)}</td>${S.cloud ? `<td class="num"><button class="btn small" data-totrade="${esc(m.name)}">Till byte</button></td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
     ${up.length ? `<h3>Mest upp sedan ${esc(up[0].since)}</h3><table class="small"><tbody>${up.map(row).join('')}</tbody></table>` : ''}
     ${down.length ? `<h3>Mest ner sedan ${esc(down[0].since)}</h3><table class="small"><tbody>${down.map(row).join('')}</tbody></table>` : ''}
     <details class="small"><summary>Visa som tabell</summary><table><tbody>${asc.slice().reverse().slice(0, 60).map(x => `<tr><td>${esc(x.day)}</td><td class="num">${krE(x.value_eur)}</td><td class="num muted">${x.cards} kort</td></tr>`).join('')}</tbody></table></details></div>`;
