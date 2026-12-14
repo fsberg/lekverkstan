@@ -96,9 +96,9 @@ function trackOut(s, op) {
   else if (!dead && i >= 0) out.splice(i, 1);
 }
 // matchdetaljer för spelaren på plats me
-function lifeDetails(s, w, me) {
+function lifeDetails(s, w, me, min) {
   const out = s.out || [], n = s.players.length, names = out.map(x => s.players[x.p]?.name || '');
-  const d = { order: names };
+  const d = { order: names, ...(min > 0 ? { min } : {}) };
   if (w !== 'draw' && +w === me) d.place = 1;
   const i = out.findIndex(x => x.p === me);
   if (i >= 0) { d.place = n - i; d.how = out[i].how; if (out[i].by != null && out[i].by !== me && s.players[out[i].by]) d.by = s.players[out[i].by].name; }
@@ -575,8 +575,9 @@ async function lifeFinish(w, by) {
     try {
       const g = await api('/api/games', { method: 'POST', body: { deck_id: d.id, deck_name: d.name, result, players: s.players.length, match_id: linked ? mid : undefined,
         opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min`,
-        ...(S.v14 ? { details: lifeDetails(s, w, me) } : {}) } });
+        ...(S.v14 ? { details: lifeDetails(s, w, me, mins) } : {}) } });
       S.games = [g, ...S.games.filter(x => x.id !== g.id)];
+      if (typeof afterGameSaved === 'function') afterGameSaved();
       let msg = 'Matchen är sparad';
       if (linked) {
         try { const k = await api('/api/match-log', { method: 'POST', body: { match: mid, players: uids, winner: w === 'draw' ? null : +w, minutes: mins } }); if (k) msg = 'Matchen är sparad hos alla'; }

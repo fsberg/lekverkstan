@@ -8,7 +8,7 @@
   if (local || !C.SUPABASE_URL) return;
 
   let sb, user;
-  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false;
+  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false;
 // v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
   const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
     .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
@@ -276,6 +276,9 @@
       v13 = v12 && !(await sb.from('lv_tournaments').select('id').limit(0)).error;
       // v14: ändringslogg per lek och matchdetaljer
       v14 = !(await sb.from('lv_decks').select('log').limit(0)).error && !(await sb.from('lv_games').select('details').limit(0)).error;
+      // v15: aktivitetsflöde, topplista med detaljer
+      const act = v14 ? await sb.from('lv_profiles').select('share_activity').eq('user_id', user.id).maybeSingle() : { error: true };
+      v15 = !act.error && !(await sb.from('lv_activity').select('id').limit(0)).error;
       // användare som går att välja som spelare (bara de som har ett namn)
       const us = v10 ? await sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500) : { data: [] };
       v7 = !ev.error && !sh.error;
@@ -290,17 +293,17 @@
         games: g.error ? [] : g.data,
         wishlist: w.error ? [] : w.data.map(wishOut),
         loans: l.error ? [] : l.data,
-        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14,
+        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15,
         users: (us.data || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
         colmeta: v4 ? Object.fromEntries(cm.data.map(r => [r.name, { added: Date.parse(r.added), prints: r.prints || [] }])) : {},
-        profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants },
+        profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants, activity: v15 ? act.data?.share_activity !== false : false },
         cloud: true,
         settings: { svenskaMagicUrl: ls.get('lv-sm-url', SM_DEFAULT) },
       };
     }
     if (p === '/api/profile' && m === 'PUT') {
       const name = String(body.name || '').trim().slice(0, 40);
-      fail((await sb.from('lv_profiles').upsert({ user_id: user.id, display_name: name, ...(typeof body.share === 'boolean' ? { share_games: body.share } : {}), ...(v8 && typeof body.wants === 'boolean' ? { share_wants: body.wants } : {}) })).error);
+      fail((await sb.from('lv_profiles').upsert({ user_id: user.id, display_name: name, ...(typeof body.share === 'boolean' ? { share_games: body.share } : {}), ...(v8 && typeof body.wants === 'boolean' ? { share_wants: body.wants } : {}), ...(v15 && typeof body.activity === 'boolean' ? { share_activity: body.activity } : {}) })).error);
       return { name };
     }
     if (p === '/api/trade' && m === 'PUT') {
@@ -319,6 +322,20 @@
     if (p === '/api/trade-wants') {
       if (!v8) return [];
       const { data, error } = await sb.rpc('lv_trade_wants');
+      fail(error); return data;
+    }
+    // ---------- aktivitetsflöde (v15) ----------
+    if (p === '/api/activity' && m === 'GET') {
+      if (!v15) return [];
+      const { data, error } = await sb.from('lv_activity').select('id, owner, kind, text, created').order('created', { ascending: false }).limit(80);
+      fail(error); return data;
+    }
+    if (p === '/api/activity' && m === 'POST') {
+      if (!v15) return null;
+      const kind = ['deck', 'streak', 'cards', 'badge', 'win'].includes(body.kind) ? body.kind : null;
+      const text = String(body.text || '').trim().slice(0, 200), key = String(body.key || '').slice(0, 80);
+      if (!kind || !text || !key) return null;
+      const { data, error } = await sb.from('lv_activity').upsert({ owner: user.id, kind, text, key, created: new Date().toISOString() }, { onConflict: 'owner,key' }).select().single();
       fail(error); return data;
     }
     if (p === '/api/leaderboard') {

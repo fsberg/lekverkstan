@@ -29,6 +29,7 @@
   const names = new Set([...S.decks.flatMap(d => d.cards.map(c => c.name)), ...Object.keys(S.collection), ...S.wishlist.map(w => w.name)]);
   render();
   if (names.size) { await ensureCards([...names]).catch(() => {}); render(); }
+  if (S.cloud && S.v15 && !S.offline) checkBadges(); // nya märken sedan sist
   if (!S.offline) checkWishlist();
   if (!S.offline && S.v7) valueSnapshot().then(updateBell); // värdeloggen behövs för prislarmen
 })();

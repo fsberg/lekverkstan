@@ -105,6 +105,7 @@ function tabLog(deck, tab) {
 
 async function setOwned(name, qty) {
   qty = Math.max(0, qty | 0);
+  if (qty > (S.collection[name] || 0)) cardsAdded(qty - (S.collection[name] || 0));
   if (qty > (S.collection[name] || 0)) (S.colmeta[name] = S.colmeta[name] || { prints: [] }).added = Date.now();
   if (qty) S.collection[name] = qty; else { delete S.collection[name]; delete S.colmeta[name]; }
   await api('/api/collection', { method: 'PUT', body: { [name]: qty } });
@@ -683,7 +684,7 @@ function viewDecks() {
         await api('/api/decks/' + d.id, { method: 'PUT', body: d });
         if (nf.length) toast(`${nf.length} kort hittades inte – kolla stavningen`, 4000);
       }
-      S.decks.push(d); closeModal(); location.hash = '#/lek/' + d.id;
+      S.decks.push(d); postActivity('deck', `byggde en ny lek: ${d.name}`, 'deck-' + d.id); closeModal(); location.hash = '#/lek/' + d.id;
     };
   });
 }
@@ -2730,7 +2731,7 @@ function viewPublicDeck(id) {
     const nd = await api('/api/decks', { method: 'POST', body: { name: `${d.name} (från ${d.ownerName})`.slice(0, 80), format: d.format } });
     nd.cards = d.cards.map(c => ({ ...c }));
     await api('/api/decks/' + nd.id, { method: 'PUT', body: nd });
-    S.decks.push(nd); toast('Kopierad till dina lekar'); location.hash = '#/lek/' + nd.id;
+    S.decks.push(nd); postActivity('deck', `byggde en ny lek: ${nd.name}`, 'deck-' + nd.id); toast('Kopierad till dina lekar'); location.hash = '#/lek/' + nd.id;
   };
 }
 
@@ -2789,7 +2790,7 @@ function viewGames(sub, arg) {
     try {
       const g = await api('/api/games', { method: 'POST', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#gDate').value || today, result, players: +$('#gPlayers').value || 2, opponents: $('#gOpp').value.trim(), notes: $('#gNotes').value.trim(), details: readDetails(document, 'g', result) } });
       S.games.unshift(g); S.games.sort((a, b) => (b.played_on > a.played_on ? 1 : b.played_on < a.played_on ? -1 : 0));
-      toast('Matchen är sparad'); render();
+      toast('Matchen är sparad'); afterGameSaved(); render();
     } catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
   };
   $('#gm').addEventListener('click', async e => {
@@ -3795,7 +3796,7 @@ function viewBuild() {
       const d = await api('/api/decks', { method: 'POST', body: { name: $('#bdName').value.trim() || p.cmd, format: 'commander' } });
       d.cards = planDeckCards(p);
       await api('/api/decks/' + d.id, { method: 'PUT', body: d });
-      S.decks.unshift(d); viewBuild.st = null;
+      S.decks.unshift(d); postActivity('deck', `byggde en ny lek ur samlingen: ${d.name}`, 'deck-' + d.id); viewBuild.st = null;
       location.hash = '#/lek/' + d.id;
     } catch (e) { $('#bdMake').disabled = false; toast('Kunde inte skapa: ' + e.message, 4000); }
   };
@@ -3895,16 +3896,32 @@ function leaderboard(rows) {
 function tabLeader(el) {
   const shareBox = `<label class="small row"><input type="checkbox" id="shareGames" ${S.profile.share ? 'checked' : ''}> Visa mina matcher i topplistan</label>
     <p class="muted small">Andra ser resultat, lek, datum och vilka du mötte, men inte dina anteckningar. ${S.profile.name ? '' : 'Sätt ditt namn under <a href="#/installningar">Inställningar</a> först.'}</p>`;
-  const draw = rows => {
+  const draw = all => {
+    // säsonger: kvartal. Pågående först, sedan de som har matcher, sist Alla
+    const cur = seasonOf(new Date().toISOString().slice(0, 10));
+    const seasons = [...new Set([cur, ...all.map(g => seasonOf(g.played_on))])].sort().reverse();
+    const sel = tabLeader.season || cur;
+    const rows = sel === 'alla' ? all : all.filter(g => seasonOf(g.played_on) === sel);
     const t = leaderboard(rows);
-    el.innerHTML = `<div class="grid cols-2"><div class="grid" style="align-content:start">
-      <div class="card"><h2>Topplista</h2>${t.list.length ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>Spelare</th><th class="num">Vinster</th><th class="num">Matcher</th><th class="num">Andel</th><th>Bästa lek</th></tr></thead><tbody>
+    const past = seasons.filter(k => k < cur).map(k => ({ k, top: leaderboard(all.filter(g => seasonOf(g.played_on) === k)).list[0] })).filter(x => x.top);
+    const rec = S.v15 ? groupRecords(all) : [];
+    el.innerHTML = `<div class="row small" style="margin-bottom:.6rem;flex-wrap:wrap"><span class="muted">Säsong</span><div class="seg" id="seasonSeg">${seasons.slice(0, 6).map(k => `<button data-season="${k}" class="${sel === k ? 'on' : ''}">${esc(seasonName(k))}${k === cur ? ' (nu)' : ''}</button>`).join('')}<button data-season="alla" class="${sel === 'alla' ? 'on' : ''}">Alla</button></div></div>
+      <div class="grid cols-2"><div class="grid" style="align-content:start">
+      <div class="card"><h2>Topplista${sel === 'alla' ? '' : ' · ' + esc(seasonName(sel))}</h2>${sel === cur ? `<p class="muted small">Säsongen pågår till ${['', '31 mars', '30 juni', '30 september', '31 december'][+cur.slice(-1)]}. Flest segrar vinner.</p>` : ''}${t.list.length ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>Spelare</th><th class="num">Vinster</th><th class="num">Matcher</th><th class="num">Andel</th><th>Bästa lek</th></tr></thead><tbody>
         ${t.list.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.name)}</b></td><td class="num">${p.win}</td><td class="num">${p.n}</td><td class="num">${Math.round(p.pct * 100)} %</td><td class="small">${esc(p.best?.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ingen delar sina matcher än.</p>'}
         ${shareBox}</div>
       ${t.vs.length ? `<div class="card"><h2>Vem mot vem</h2><table class="small"><tbody>${t.vs.map(v => `<tr><td>${esc(v.a)}</td><td class="num"><b>${v.wa}–${v.wb}</b></td><td>${esc(v.b)}</td></tr>`).join('')}</tbody></table>
         <p class="muted small">Räknas när namnet står i Mot-fältet, som i delade matcher.</p></div>` : ''}</div>
       <div class="card" style="align-self:start"><h2>Bästa lekar</h2>${t.decks.length ? `<div class="table-scroll"><table><thead><tr><th>Lek</th><th>Spelare</th><th class="num">V/M</th><th class="num">Andel</th></tr></thead><tbody>
-        ${t.decks.slice(0, 15).map(d => `<tr><td>${esc(d.name)}</td><td class="small">${esc(d.player)}</td><td class="num">${d.win}/${d.n}</td><td class="num">${Math.round(d.pct * 100)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Inga matcher än.</p>'}</div></div>`;
+        ${t.decks.slice(0, 15).map(d => `<tr><td>${esc(d.name)}</td><td class="small">${esc(d.player)}</td><td class="num">${d.win}/${d.n}</td><td class="num">${Math.round(d.pct * 100)} %</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Inga matcher än.</p>'}</div></div>
+      <div class="grid cols-2" style="margin-top:1rem">
+        <div class="grid" style="align-content:start">
+          ${past.length ? `<div class="card"><h2>Säsongsvinnare</h2><table class="small"><tbody>${past.map(x => `<tr><td>${esc(seasonName(x.k))}</td><td>🏆 <b>${esc(x.top.name)}</b></td><td class="num muted">${x.top.win} segrar</td></tr>`).join('')}</tbody></table></div>` : ''}
+          ${rec.length ? `<div class="card"><h2>Gruppens rekord</h2><table class="small records"><tbody>${rec.map(([ic, what, who, val, when]) => `<tr><td>${ic}</td><td>${esc(what)}</td><td><b>${esc(who)}</b><div class="muted">${esc(val)}${when ? ' · ' + esc(when) : ''}</div></td></tr>`).join('')}</tbody></table><p class="muted small">Genom alla säsonger, bland dem som delar sina matcher. Matchlängd finns för matcher spelade med livräknaren.</p></div>` : ''}
+        </div>
+        ${badgesCard(all)}
+      </div>`;
+    $('#seasonSeg').onclick = e => { const b = e.target.closest('[data-season]'); if (!b) return; tabLeader.season = b.dataset.season; draw(all); };
     $('#shareGames').onchange = async e => {
       if (!S.profile.name) { e.target.checked = false; return toast('Sätt ditt namn under Inställningar först', 3500); }
       try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, share: e.target.checked } }); S.profile.share = e.target.checked; render(); }
@@ -3913,6 +3930,143 @@ function tabLeader(el) {
   };
   el.innerHTML = '<p class="muted">Hämtar…</p>';
   api('/api/leaderboard').then(rows => { if (el.isConnected) draw(rows); }).catch(e => { if (el.isConnected) el.innerHTML = `<div class="card empty">Kunde inte hämta: ${esc(e.message)}</div>`; });
+}
+
+// ---------- gemenskap: aktivitetsflöde, märken, rekord och säsonger (v15) ----------
+function postActivity(kind, text, key) {
+  if (!S.cloud || !S.v15 || S.offline || S.profile?.activity === false) return;
+  api('/api/activity', { method: 'POST', body: { kind, text, key } }).then(() => { S.activity = null; }).catch(() => {});
+}
+// segrar i rad just nu (nyaste först)
+const winStreak = games => { const l = games.slice().sort((a, b) => b.played_on.localeCompare(a.played_on) || String(b.created || '').localeCompare(String(a.created || ''))); let n = 0; while (l[n]?.result === 'win') n++; return { n, from: l[n - 1]?.played_on }; };
+const bestStreak = games => { const l = games.slice().sort((a, b) => a.played_on.localeCompare(b.played_on) || String(a.created || '').localeCompare(String(b.created || ''))); let best = 0, run = 0, end = ''; for (const g of l) { run = g.result === 'win' ? run + 1 : 0; if (run > best) { best = run; end = g.played_on; } } return { n: best, end }; };
+function afterGameSaved() {
+  const s = winStreak(S.games);
+  if (s.n >= 3) postActivity('streak', `har vunnit ${s.n} matcher i rad 🔥`, 'streak-' + s.from);
+  checkBadges();
+}
+function cardsAdded(n) {
+  if (!(n > 0)) return;
+  const day = new Date().toISOString().slice(0, 10);
+  let c = { day, n: 0 };
+  try { const o = JSON.parse(localStorage.getItem('lv-cards-day') || 'null'); if (o?.day === day) c = o; } catch {}
+  const before = c.n; c.n += n;
+  try { localStorage.setItem('lv-cards-day', JSON.stringify(c)); } catch {}
+  // en rad per dag som uppdateras; skickas när det blivit minst 5 och sedan vid var tionde
+  if (c.n >= 5 && (before < 5 || Math.floor(c.n / 10) > Math.floor(before / 10))) postActivity('cards', `la till ${c.n} kort i samlingen`, 'cards-' + day);
+}
+
+// märken: räknas fram ur matcher, lekar och samling. games: true = går att räkna ur topplistans rader (för andra i gruppen)
+const BADGES = [
+  { id: 'first', icon: '🏆', name: 'Första segern', desc: 'Vinn en match', games: true, ok: x => x.wins >= 1 },
+  { id: 'm10', icon: '🎲', name: '10 matcher', desc: 'Spela 10 matcher', games: true, ok: x => x.n >= 10 },
+  { id: 'm50', icon: '🎲', name: '50 matcher', desc: 'Spela 50 matcher', games: true, ok: x => x.n >= 50 },
+  { id: 'm100', icon: '🎲', name: '100 matcher', desc: 'Spela 100 matcher', games: true, ok: x => x.n >= 100 },
+  { id: 'w10', icon: '⭐', name: '10 segrar', desc: 'Vinn 10 matcher', games: true, ok: x => x.wins >= 10 },
+  { id: 'w25', icon: '⭐', name: '25 segrar', desc: 'Vinn 25 matcher', games: true, ok: x => x.wins >= 25 },
+  { id: 'w50', icon: '🌟', name: '50 segrar', desc: 'Vinn 50 matcher', games: true, ok: x => x.wins >= 50 },
+  { id: 's3', icon: '🔥', name: 'Het', desc: 'Vinn 3 matcher i rad', games: true, ok: x => x.streak >= 3 },
+  { id: 's5', icon: '🔥', name: 'Brinner', desc: 'Vinn 5 matcher i rad', games: true, ok: x => x.streak >= 5 },
+  { id: 'd5', icon: '🎨', name: 'Mångsidig', desc: 'Vinn med 5 olika lekar', games: true, ok: x => x.winDecks >= 5 },
+  { id: 'big', icon: '👑', name: 'Kung av bordet', desc: 'Vinn mot minst 4 andra', games: true, ok: x => x.bigWin },
+  { id: 'night', icon: '🌙', name: 'Maratonkväll', desc: 'Spela 5 matcher samma dag', games: true, ok: x => x.maxDay >= 5 },
+  { id: 'tour', icon: '🥇', name: 'Turneringsvinnare', desc: 'Vinn en match i en turnering', ok: x => x.tourWin },
+  { id: 'c500', icon: '📚', name: 'Samlare', desc: '500 kort i samlingen', ok: x => x.cards >= 500 },
+  { id: 'c2000', icon: '📚', name: 'Arkivarie', desc: '2 000 kort i samlingen', ok: x => x.cards >= 2000 },
+  { id: 'v1k', icon: '💰', name: 'Värdefull', desc: 'Samlingen är värd 1 000 kr', ok: x => x.value >= 1000 },
+  { id: 'v10k', icon: '💎', name: 'Skattkammare', desc: 'Samlingen är värd 10 000 kr', ok: x => x.value >= 10000 },
+  { id: 'b5', icon: '🧱', name: 'Byggare', desc: '5 ihopbyggda lekar', ok: x => x.built >= 5 },
+  { id: 'wubrg', icon: '🌈', name: 'Regnbåge', desc: 'En lek med alla fem färger', ok: x => x.rainbow },
+  { id: 'budget', icon: '🪙', name: 'Snålvarg', desc: 'Vinn med en lek värd under 300 kr', ok: x => x.budgetWin },
+];
+function gameStats(games) {
+  const wins = games.filter(g => g.result === 'win'), days = {};
+  for (const g of games) days[g.played_on] = (days[g.played_on] || 0) + 1;
+  return { n: games.length, wins: wins.length, streak: bestStreak(games).n, winDecks: new Set(wins.map(g => g.deck_id || g.deck_name)).size,
+    bigWin: wins.some(g => g.players >= 5), maxDay: Math.max(0, ...Object.values(days)) };
+}
+function myBadgeStats() {
+  const x = gameStats(S.games);
+  x.tourWin = S.games.some(g => g.result === 'win' && /^tur-/.test(g.match_id || ''));
+  const names = Object.keys(S.collection);
+  x.cards = names.reduce((a, n) => a + S.collection[n], 0);
+  x.value = sek(names.reduce((a, n) => a + colValue(n), 0));
+  x.built = S.decks.filter(dk => dk.built).length;
+  x.rainbow = S.decks.some(dk => new Set(dk.cards.filter(c => c.board !== 'maybe').flatMap(c => S.cards[c.name]?.color_identity || [])).size === 5);
+  x.budgetWin = S.games.some(g => g.result === 'win' && (dk => dk && dk.cards.length >= 40 && sek(deckValue(dk)) < 300)(S.decks.find(dk => dk.id === g.deck_id)));
+  return x;
+}
+// nya märken: visas en gång och läggs i gruppens flöde
+function checkBadges() {
+  if (!S.decks || !Object.keys(S.cards).length) return [];
+  const x = myBadgeStats(), have = BADGES.filter(b => b.ok(x));
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem('lv-badges-seen') || 'null'); } catch {}
+  const fresh = seen ? have.filter(b => !seen.includes(b.id)) : [];
+  try { localStorage.setItem('lv-badges-seen', JSON.stringify(have.map(b => b.id))); } catch {}
+  for (const b of fresh) { toast(`${b.icon} Nytt märke: ${b.name}`, 4000); postActivity('badge', `fick märket ${b.icon} ${b.name}`, 'badge-' + b.id); }
+  return have;
+}
+
+// säsonger = kvartal
+const seasonOf = day => { const y = day.slice(0, 4), q = Math.floor((+day.slice(5, 7) - 1) / 3) + 1; return `${y}-Q${q}`; };
+const seasonName = k => `${['', 'Vinter–vår', 'Vår–sommar', 'Sommar–höst', 'Höst–vinter'][+k.slice(-1)]} ${k.slice(0, 4)}`;
+
+// gruppens rekord ur topplistans rader
+function groupRecords(rows) {
+  const by = {}; for (const g of rows) (by[g.player] ||= []).push(g);
+  const rec = [];
+  const streaks = Object.entries(by).map(([p, l]) => ({ p, ...bestStreak(l) })).sort((a, b) => b.n - a.n);
+  if (streaks[0]?.n >= 2) rec.push(['🔥', 'Flest segrar i rad', `${streaks[0].p}`, `${streaks[0].n} i rad`, streaks[0].end]);
+  const timed = rows.filter(g => g.details?.min > 0);
+  if (timed.length) {
+    const long = timed.reduce((a, g) => g.details.min > a.details.min ? g : a);
+    rec.push(['⏳', 'Längsta match', long.player, `${long.details.min} min`, long.played_on]);
+    const wins = timed.filter(g => g.result === 'win');
+    if (wins.length) { const fast = wins.reduce((a, g) => g.details.min < a.details.min ? g : a); rec.push(['⚡', 'Snabbaste seger', fast.player, `${fast.details.min} min`, fast.played_on]); }
+  }
+  const day = {}; for (const g of rows) { const k = g.player + '|' + g.played_on; day[k] = (day[k] || 0) + 1; }
+  const md = Object.entries(day).sort((a, b) => b[1] - a[1])[0];
+  if (md && md[1] >= 3) rec.push(['🌙', 'Flest matcher på en dag', md[0].split('|')[0], `${md[1]} matcher`, md[0].split('|')[1]]);
+  const dk = {}; for (const g of rows) { const k = g.player + '|' + g.deck_name; (dk[k] ||= { n: 0, w: 0 }); dk[k].n++; if (g.result === 'win') dk[k].w++; }
+  const most = Object.entries(dk).sort((a, b) => b[1].n - a[1].n)[0];
+  if (most) rec.push(['🃏', 'Mest spelade lek', most[0].split('|')[0], `${most[0].split('|')[1]} · ${most[1].n} matcher`, '']);
+  const bestW = Object.entries(dk).filter(([, v]) => v.n >= 5).sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n)[0];
+  if (bestW) rec.push(['🎯', 'Bästa lek (minst 5 matcher)', bestW[0].split('|')[0], `${bestW[0].split('|')[1]} · ${Math.round(bestW[1].w / bestW[1].n * 100)} %`, '']);
+  const pl = Object.entries(by).map(([p, l]) => ({ p, n: l.length })).sort((a, b) => b.n - a.n)[0];
+  if (pl) rec.push(['🎲', 'Flest matcher totalt', pl.p, `${pl.n} matcher`, '']);
+  const wd = Object.entries(by).map(([p, l]) => ({ p, n: new Set(l.filter(g => g.result === 'win').map(g => g.deck_name)).size })).sort((a, b) => b.n - a.n)[0];
+  if (wd?.n >= 2) rec.push(['🎨', 'Vunnit med flest lekar', wd.p, `${wd.n} olika lekar`, '']);
+  return rec;
+}
+const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 60 ? `${Math.max(1, m)} min sedan` : m < 1440 ? `${Math.round(m / 60)} tim sedan` : m < 2880 ? 'i går' : new Date(t).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }); };
+function tabActivity(el) {
+  if (!S.v15) { el.innerHTML = ''; return; }
+  const draw = () => {
+    const nameOf = id => id === S.profile?.id ? 'Du' : S.users?.find(u => u.id === id)?.name || 'Någon';
+    const list = S.activity || [];
+    el.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Aktivitet</h2><span class="spacer"></span>
+        <label class="small"><input type="checkbox" id="shareAct" ${S.profile.activity !== false ? 'checked' : ''}> Dela min aktivitet</label></div>
+      ${list.length ? `<ul class="feed">${list.slice(0, 30).map(a => `<li><span class="feed-ic">${{ deck: '🛠', streak: '🔥', cards: '📦', badge: '🏅', win: '🏆' }[a.kind] || '•'}</span><span><b>${esc(nameOf(a.owner))}</b> ${esc(a.text)}</span><span class="spacer"></span><span class="muted small">${esc(ago(a.created))}</span></li>`).join('')}</ul>`
+        : '<p class="muted small">Här syns när någon i gruppen bygger en lek, vinner flera i rad, lägger in kort eller får ett märke.</p>'}
+      <p class="muted small">Bara gruppen ser flödet. Stänger du av delningen syns inget nytt från dig.</p></div>`;
+    $('#shareAct', el).onchange = async e => {
+      try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, activity: e.target.checked } }); S.profile.activity = e.target.checked; toast(e.target.checked ? 'Din aktivitet syns för gruppen' : 'Din aktivitet delas inte längre'); }
+      catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
+    };
+  };
+  if (S.activity) draw(); else { el.innerHTML = '<div class="card"><h2>Aktivitet</h2><p class="muted">Hämtar…</p></div>'; }
+  api('/api/activity').then(r => { S.activity = r || []; if (el.isConnected) draw(); }).catch(() => { S.activity = []; if (el.isConnected) draw(); });
+}
+function badgesCard(rows) {
+  const mine = new Set(checkBadges().map(b => b.id));
+  const by = {}; for (const g of rows || []) (by[g.player] ||= []).push(g);
+  const others = Object.entries(by).filter(([p]) => p !== S.profile?.name).map(([p, l]) => { const x = gameStats(l); return { p, b: BADGES.filter(b => b.games && b.ok(x)) }; }).filter(o => o.b.length).sort((a, b) => b.b.length - a.b.length);
+  return `<div class="card"><h2>Märken</h2>
+    <p class="small">Du har <b>${mine.size}</b> av ${BADGES.length}.</p>
+    <div class="badges">${BADGES.map(b => `<div class="badge-tile ${mine.has(b.id) ? 'got' : ''}" title="${esc(b.desc)}"><span class="badge-ic">${b.icon}</span><b>${esc(b.name)}</b><span class="muted small">${esc(b.desc)}</span></div>`).join('')}</div>
+    ${others.length ? `<h3>Gruppen</h3><table class="small"><tbody>${others.map(o => `<tr><td>${esc(o.p)}</td><td>${o.b.map(b => `<span title="${esc(b.name)}">${b.icon}</span>`).join(' ')}</td><td class="num muted">${o.b.length}</td></tr>`).join('')}</tbody></table>
+      <p class="muted small">Andras märken räknas ur matcherna de delar i topplistan.</p>` : ''}</div>`;
 }
 
 // ---------- spelkväll ----------
@@ -4014,7 +4168,8 @@ function tabEvents(el) {
 // Grupp: spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('matcher');
-  $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
+  $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
+  if (S.v15) tabActivity($('#grpA'));
   tabEvents($('#grpE')); tabLeader($('#grpL'));
 }
 function viewTourPage() {

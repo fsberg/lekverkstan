@@ -873,3 +873,13 @@ tr.ordered .ord-tag { opacity: 1; }
 .set-prog .bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
 .set-prog .bar span { display: block; height: 100%; background: var(--good); }
 #valPer button { padding: .15rem .5rem; }
+
+.feed { list-style: none; margin: .4rem 0 0; padding: 0; }
+.feed li { display: flex; gap: .6rem; align-items: baseline; padding: .4rem 0; border-bottom: 1px solid var(--border); }
+.feed-ic { width: 1.4rem; text-align: center; flex: none; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem; margin: .5rem 0; }
+.badge-tile { display: grid; justify-items: center; text-align: center; gap: .1rem; padding: .55rem .4rem; border: 1px solid var(--border); border-radius: 10px; opacity: .45; filter: grayscale(1); font-size: .85rem; }
+.badge-tile.got { opacity: 1; filter: none; background: var(--surface-2); border-color: var(--accent); }
+.badge-ic { font-size: 1.6rem; line-height: 1.2; }
+.records td:first-child { font-size: 1.15rem; width: 1.8rem; }
+#seasonSeg { flex-wrap: wrap; }
