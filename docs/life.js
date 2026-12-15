@@ -567,6 +567,7 @@ async function lifeFinish(w, by) {
   // en telefon: jag är den plats där mitt konto är valt (eller plats 1 utan konton). Är jag inte med sparas inget hos mig.
   const myIdx = s.setup?.uids ? s.setup.uids.indexOf(S.profile?.id) : 0;
   const me = s.room ? s.me : myIdx >= 0 ? myIdx : null, d = S.decks.find(x => x.id === (s.room ? s.myDeck : s.setup.deck));
+  let voteG = null;
   if (w != null && d && me != null) {
     const result = w === 'draw' ? 'draw' : +w === me ? 'win' : 'loss';
     const mins = Math.round((Date.now() - s.start) / 60000);
@@ -576,7 +577,7 @@ async function lifeFinish(w, by) {
       const g = await api('/api/games', { method: 'POST', body: { deck_id: d.id, deck_name: d.name, result, players: s.players.length, match_id: linked ? mid : undefined,
         opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min`,
         ...(S.v14 ? { details: lifeDetails(s, w, me, mins) } : {}) } });
-      S.games = [g, ...S.games.filter(x => x.id !== g.id)];
+      S.games = [g, ...S.games.filter(x => x.id !== g.id)]; voteG = g;
       if (typeof afterGameSaved === 'function') afterGameSaved(g);
       let msg = 'Matchen är sparad';
       if (linked) {
@@ -592,4 +593,5 @@ async function lifeFinish(w, by) {
   if (!location.hash.startsWith('#/liv')) return;
   closeModal(); wakeLock(false); document.body.classList.remove('life-on');
   location.hash = '#/matcher';
+  if (voteG && w !== 'draw' && typeof tableVote === 'function') setTimeout(() => tableVote(voteG, s.players.map(p => p.name), me), 300);
 }

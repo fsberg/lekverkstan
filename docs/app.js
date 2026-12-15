@@ -715,7 +715,7 @@ function viewDeck(id) {
   const commander = deck.format === 'commander';
   // fem flikar, några med underflikar
   const groups = [['Lista', [['lista', 'Lista']]], ['Förbättra', [['forbattra', 'Uppgradera'], ...(commander ? [['forslag', 'Förslag'], ['kombos', 'Kombos']] : [])]],
-    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['tokens', 'Tokens'], ...(S.v14 ? [['logg', 'Ändringar']] : []), ['versioner', 'Versioner'], ['text', 'Import/Export']]]];
+    ['Köpa', [['kop', 'Köpa']]], ['Testa', [['provhand', 'Provhand'], ['statistik', 'Statistik']]], ['Mer', [['historia', 'Historia'], ['tokens', 'Tokens'], ...(S.v14 ? [['logg', 'Ändringar']] : []), ['versioner', 'Versioner'], ['text', 'Import/Export']]]];
   if (!groups.some(g => g[1].some(t => t[0] === S.tab))) S.tab = 'lista';
   const cur = groups.find(g => g[1].some(t => t[0] === S.tab));
   viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
@@ -763,7 +763,7 @@ function viewDeck(id) {
     S.tab = b.dataset.next; render();
   });
   const tab = $('#tab');
-  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText, tokens: tabTokens, logg: tabLog })[S.tab](deck, tab);
+  ({ lista: tabList, statistik: tabStats, provhand: tabHand, forbattra: tabImprove, kop: tabBuy, forslag: tabSuggest, kombos: tabCombos, versioner: tabVersions, text: tabText, tokens: tabTokens, logg: tabLog, historia: tabHistory })[S.tab](deck, tab);
 }
 
 // --- Lista ---
@@ -1967,7 +1967,7 @@ function viewCollection() {
   const loanRows = S.loans.map(l => `<tr data-loan="${esc(l.id)}"><td><span data-img="${esc(S.cards[l.name]?.image || scryImg(l.name))}">${esc(l.name)}</span></td><td class="num">${l.qty}</td>
     <td>${esc(l.borrower)}</td><td class="small">${esc(l.lent_on)}</td><td><button class="btn small" data-back="${esc(l.id)}">Tillbaka ✓</button></td></tr>`).join('');
   $('#app').innerHTML = `<div id="col">
-    <div class="row"><h1>Min samling</h1><span class="spacer"></span><span class="muted">${names.length} olika · ${total} kort · ca <b>${krE(value)}</b></span><button class="btn small" id="scanTop" title="Håll upp korten framför kameran ett i taget, så läggs de till">📷 Skanna kort</button></div>
+    <div class="row"><h1>Min samling</h1><span class="spacer"></span><span class="muted">${names.length} olika · ${total} kort · ca <b>${krE(value)}</b></span><a class="btn small" href="#/quiz" title="Tio frågor om korten du äger">🎯 Quiz</a><button class="btn small" id="scanTop" title="Håll upp korten framför kameran ett i taget, så läggs de till">📷 Skanna kort</button></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card">
         <div class="row col-tools" style="margin-bottom:.6rem"><div class="add-bar" id="colAdd"></div><input type="search" id="colFilter" placeholder="Filtrera…"></div>
@@ -2899,6 +2899,178 @@ function nemesisBeaten(g) {
   postActivity('win', `slog sin ärkenemesis ${n.name.slice(0, 40)} 😈`, ('nem-' + (g.id || g.played_on) + '-' + n.name.toLowerCase()).slice(0, 80));
 }
 
+// ---------- bordsröstning (34): matchens snyggaste spel ----------
+// Telefonen skickas runt bordet, var och en trycker på den de röstar på.
+function tableVote(g, names, me) {
+  if (!g?.id || !S.v14 || names.length < 2) return;
+  const votes = names.map(() => 0);
+  openModal(`<div class="row"><h2 style="margin:0">⭐ Bordsröstning</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <p class="small">Vem gjorde matchens snyggaste spel? Skicka runt telefonen, alla trycker på den de röstar på.</p>
+    <div class="vote-list">${names.map((n, i) => `<button class="vote-btn" data-vote="${i}"><span>${esc(n)}${i === me ? ' <span class="muted small">(du)</span>' : ''}</span><b data-vc="${i}">0</b></button>`).join('')}</div>
+    <p><input type="text" id="votePlay" maxlength="140" placeholder="Vad hände? T.ex. kastade Wrath med 1 liv kvar" style="width:100%"></p>
+    <div class="row"><button class="btn small" id="voteUndo" disabled>Ångra senaste</button><span class="spacer"></span><button class="btn" data-close>Hoppa över</button><button class="btn primary" id="voteGo" disabled>Klar</button></div>`, box => {
+    const hist = [];
+    const upd = () => {
+      votes.forEach((v, i) => { $(`[data-vc="${i}"]`, box).textContent = v; });
+      const max = Math.max(...votes), top = votes.filter(v => v === max).length;
+      $$('.vote-btn', box).forEach((b, i) => b.classList.toggle('lead', max > 0 && votes[i] === max));
+      $('#voteGo', box).disabled = !max || top > 1;
+      $('#voteGo', box).textContent = max && top > 1 ? 'Lika – en röst till' : 'Klar';
+      $('#voteUndo', box).disabled = !hist.length;
+    };
+    box.addEventListener('click', e => { const b = e.target.closest('[data-vote]'); if (!b) return; votes[+b.dataset.vote]++; hist.push(+b.dataset.vote); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); upd(); });
+    $('#voteUndo', box).onclick = () => { if (hist.length) votes[hist.pop()]--; upd(); };
+    $('#voteGo', box).onclick = async () => {
+      const i = votes.indexOf(Math.max(...votes)), play = $('#votePlay', box).value.trim();
+      const details = { ...(g.details || {}), mvp: names[i], ...(i === me ? { mvpMe: true } : {}), ...(play ? { play } : {}) };
+      try {
+        const n = await api('/api/games/' + g.id, { method: 'PUT', body: { details } });
+        Object.assign(g, n || { details }); const sg = S.games.find(x => x.id === g.id); if (sg && sg !== g) Object.assign(sg, n || { details });
+        closeModal(); toast(`⭐ ${names[i]} gjorde matchens snyggaste spel!`, 4000);
+        postActivity('win', `röstades fram: ${names[i].slice(0, 30)} gjorde matchens snyggaste spel${play ? ' – ' + play.slice(0, 100) : ''} ⭐`, 'mvp-' + g.id);
+        checkBadges();
+      } catch (err) { toast('Kunde inte spara rösten: ' + err.message, 4000); }
+    };
+  });
+}
+
+// ---------- lekens livshistoria (38) ----------
+function tabHistory(deck, tab) {
+  const games = S.games.filter(g => g.deck_id === deck.id).sort((a, b) => a.played_on.localeCompare(b.played_on) || String(a.created || '').localeCompare(String(b.created || '')));
+  const log = (deck.log || []).slice().reverse();
+  const born = String(deck.created || '').slice(0, 10) || [log[0]?.d, games[0]?.played_on].filter(Boolean).sort()[0] || new Date().toISOString().slice(0, 10);
+  const ev = [{ d: born, ic: '🛠', t: 'Leken skapades', s: `${FORMAT_SV[deck.format] || ''}` }];
+  for (const e of log) {
+    const c = Object.entries(e.c), plus = c.filter(([, v]) => v > 0), minus = c.filter(([, v]) => v < 0);
+    const top = [...plus.map(([n]) => '+' + n), ...minus.map(([n]) => '−' + n)].slice(0, 3).join(', ');
+    ev.push({ d: e.d, ic: '✏️', t: `Ändrad: ${plus.reduce((a, [, v]) => a + v, 0)} in, ${-minus.reduce((a, [, v]) => a + v, 0)} ut`, s: top + (c.length > 3 ? ' …' : '') });
+  }
+  const r = deckRecord(games);
+  if (games[0]) ev.push({ d: games[0].played_on, ic: '🎲', t: 'Första matchen', s: `${RES_SV[games[0].result]}${games[0].opponents ? ' mot ' + games[0].opponents : ''}` });
+  const fw = games.find(g => g.result === 'win');
+  if (fw) ev.push({ d: fw.played_on, ic: '🏆', t: 'Första segern', s: `${fw.opponents ? 'mot ' + fw.opponents + ', ' : ''}match nummer ${games.indexOf(fw) + 1}` });
+  for (const m of [10, 25, 50, 100, 200]) if (games[m - 1]) ev.push({ d: games[m - 1].played_on, ic: '🎉', t: `Match nummer ${m}`, s: `${deckRecord(games.slice(0, m)).pct} % vinster så långt` });
+  const bs = bestStreak(games);
+  if (bs.n >= 2) ev.push({ d: bs.end, ic: '🔥', t: `Bästa sviten: ${bs.n} segrar i rad`, s: '' });
+  const big = games.filter(g => g.result === 'win' && g.players >= 4).sort((a, b) => b.players - a.players)[0];
+  if (big) ev.push({ d: big.played_on, ic: '👑', t: `Största segern: mot ${big.players - 1} andra`, s: big.opponents || '' });
+  const long = games.filter(g => g.details?.min).sort((a, b) => b.details.min - a.details.min)[0];
+  if (long && long.details.min >= 30) ev.push({ d: long.played_on, ic: '⏱', t: `Längsta matchen: ${long.details.min} min`, s: RES_SV[long.result] });
+  for (const g of games.filter(g => g.details?.mvp)) ev.push({ d: g.played_on, ic: '⭐', t: g.details.mvpMe ? 'Du gjorde matchens snyggaste spel' : `${g.details.mvp} gjorde matchens snyggaste spel`, s: g.details.play || '' });
+  // värdet då och nu, om värdeloggen har priser på korten
+  const names = [...new Set(deck.cards.filter(c => c.board !== 'maybe').map(c => c.name))], now = deckValue(deck);
+  let then = null;
+  if (S.v7 && S.cloud && !S.valueLog && !tabHistory.loading) { tabHistory.loading = true; api('/api/value-log').then(l => { S.valueLog = l; if (S.tab === 'historia') render(); }).catch(() => {}); }
+  for (const e of (S.valueLog || []).slice().reverse()) {
+    const p = e.prices || {}, have = names.filter(n => p[n] != null);
+    if (names.length && have.length >= names.length * 0.8 && e.day >= born) {
+      then = { day: e.day, v: deck.cards.filter(c => c.board !== 'maybe' && p[c.name] != null).reduce((a, c) => a + p[c.name] * c.qty, 0), nowSame: deck.cards.filter(c => c.board !== 'maybe' && p[c.name] != null).reduce((a, c) => a + (S.cards[c.name]?.eur || 0) * c.qty, 0) };
+      break;
+    }
+  }
+  if (then) ev.push({ d: then.day, ic: '💰', t: `Värde ${krE(then.v).replace(/<[^>]*>/g, '')}`, s: 'första mätningen med lekens kort' });
+  ev.sort((a, b) => a.d.localeCompare(b.d));
+  const days = Math.max(0, Math.round((Date.now() - Date.parse(born)) / 864e5));
+  const age = days < 14 ? `${days} ${days === 1 ? 'dag' : 'dagar'}` : days < 120 ? `${Math.round(days / 7)} veckor` : days < 730 ? `${Math.round(days / 30.4)} månader` : `${(days / 365).toLocaleString('sv-SE', { maximumFractionDigits: 1 })} år`;
+  const diff = then ? then.nowSame - then.v : null;
+  tab.innerHTML = `<div class="stats">
+      <div class="stat"><b>${age}</b><span>gammal</span></div>
+      <div class="stat"><b>${r.n}</b><span>matcher${r.n ? `, ${r.pct} % vinster` : ''}</span></div>
+      <div class="stat"><b>${log.length}</b><span>dagar med ändringar</span></div>
+      <div class="stat"><b>${krE(now)}</b><span>värd nu${diff != null && Math.abs(sek(diff)) >= 1 ? ` (${diff > 0 ? '+' : '−'}${krE(Math.abs(diff)).replace(/<[^>]*>/g, '')} sedan ${esc(then.day)})` : ''}</span></div>
+    </div>
+    <div class="card" style="margin-top:1rem"><h2>Lekens historia</h2>
+      <ol class="timeline">${ev.map(e => `<li><span class="tl-ic">${e.ic}</span><div><div class="row"><b>${esc(e.t)}</b><span class="spacer"></span><span class="muted small">${esc(e.d)}</span></div>${e.s ? `<div class="small muted">${esc(e.s)}</div>` : ''}</div></li>`).join('')}</ol>
+      ${!S.v14 ? '<p class="muted small">Ändringar syns när ändringsloggen är påslagen.</p>' : !log.length ? '<p class="muted small">Ändringar i leken dyker upp här från och med nu.</p>' : ''}</div>`;
+}
+
+// ---------- quiz (45): byggt på din samling ----------
+const isoWeek = (t = new Date()) => { const d = new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate())); const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day); const y = d.getUTCFullYear(); return y + '-v' + String(Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7)).padStart(2, '0'); };
+const kr0 = eur => Math.max(1, Math.round(sek(eur))) + ' kr';
+function quizQuestions(n = 10) {
+  const pool = Object.keys(S.collection).filter(k => S.cards[k]);
+  const priced = pool.filter(k => S.cards[k].eur > 0);
+  const setOf = k => printsOf(k).find(p => p.set_name)?.set_name || null;
+  const withSet = pool.filter(setOf), sets = [...new Set(withSet.map(setOf))];
+  const texty = pool.filter(k => (S.cards[k].oracle_text || '').length > 25 && !/\/\//.test(S.cards[k].oracle_text));
+  const makers = [];
+  // vad kostar kortet?
+  if (priced.length >= 4) makers.push(() => {
+    const k = shuffle(priced)[0], right = kr0(S.cards[k].eur);
+    const opts = [right];
+    for (const o of shuffle(priced)) { const v = kr0(S.cards[o].eur); if (!opts.includes(v)) opts.push(v); if (opts.length === 4) break; }
+    for (const f of [0.4, 2.5, 6, 0.15]) { if (opts.length >= 4) break; const v = kr0(S.cards[k].eur * f); if (!opts.includes(v)) opts.push(v); }
+    return { q: 'Vad kostar kortet?', img: S.cards[k].image, name: k, opts: shuffle(opts), right };
+  });
+  // vilket är dyrast?
+  if (priced.length >= 4) makers.push(() => {
+    const four = []; for (const o of shuffle(priced)) { if (!four.some(x => kr0(S.cards[x].eur) === kr0(S.cards[o].eur))) four.push(o); if (four.length === 4) break; }
+    if (four.length < 4) return null;
+    const right = four.slice().sort((a, b) => S.cards[b].eur - S.cards[a].eur)[0];
+    return { q: 'Vilket av korten är dyrast?', thumbs: true, opts: four, right, after: four.map(x => `${x}: ${kr0(S.cards[x].eur)}`).join(' · ') };
+  });
+  // vilket set?
+  if (sets.length >= 4) makers.push(() => {
+    const k = shuffle(withSet)[0], right = setOf(k);
+    return { q: 'Vilket set är ditt exemplar från?', img: printsOf(k).find(p => p.set_name)?.thumb || S.cards[k].image, name: k, opts: shuffle([right, ...shuffle(sets.filter(s => s !== right)).slice(0, 3)]), right };
+  });
+  // vilket kort har texten?
+  if (texty.length >= 4) makers.push(() => {
+    const four = shuffle(texty).slice(0, 4), k = four[0];
+    const txt = S.cards[k].oracle_text.split(k).join('~').replace(new RegExp(k.split(',')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '~');
+    return { q: 'Vilket kort har den här texten?', text: txt.slice(0, 300), opts: shuffle(four), right: k };
+  });
+  if (!makers.length) return [];
+  const qs = [];
+  for (let i = 0; qs.length < n && i < n * 4; i++) { const q = makers[i % makers.length](); if (q && !qs.some(x => x.right === q.right && x.q === q.q)) qs.push(q); }
+  return shuffle(qs);
+}
+function quizBest() { try { return JSON.parse(localStorage.getItem('lv-quiz') || 'null') || { best: 0, week: '', weekBest: 0, played: 0 }; } catch { return { best: 0, week: '', weekBest: 0, played: 0 }; } }
+function viewQuiz() {
+  setNav('samling');
+  const st = viewQuiz.st;
+  const me = quizBest();
+  const week = isoWeek();
+  if (S.cloud && S.v15 && !S.activity && !viewQuiz.loading) { viewQuiz.loading = true; api('/api/activity').then(a => { S.activity = a || []; viewQuiz.loading = false; if (location.hash.startsWith('#/quiz')) render(); }).catch(() => { viewQuiz.loading = false; }); }
+  const board = (S.activity || []).filter(a => a.key === 'quiz-' + week).map(a => ({ who: a.owner === S.profile?.id ? 'Du' : S.users?.find(u => u.id === a.owner)?.name || 'Någon', p: +((a.text.match(/(\d+)\/10/) || [])[1] || 0) })).sort((a, b) => b.p - a.p);
+  const head = `<div class="row"><a href="#/samling" class="icon-btn" aria-label="Tillbaka">←</a><h1>🎯 Quiz</h1><span class="spacer"></span><span class="muted small">Bästa: ${me.best}/10${me.week === week ? ` · veckans: ${me.weekBest}/10` : ''}</span></div>`;
+  if (!st || st.done) {
+    const enough = quizQuestions(4).length >= 4;
+    $('#app').innerHTML = `${head}<div class="grid cols-2" style="margin-top:1rem">
+      <div class="card">${st?.done ? `<h2>${st.score}/10 ${st.score === 10 ? '🏆' : st.score >= 7 ? '🎉' : st.score >= 4 ? '👍' : '😅'}</h2><p>${st.score === 10 ? 'Perfekt! Du kan din samling utan och innan.' : st.score >= 7 ? 'Riktigt bra!' : st.score >= 4 ? 'Helt okej. En gång till?' : 'Det där var svårt. En gång till?'}${st.newBest ? ' <b>Nytt personbästa!</b>' : ''}</p>` : `<h2>Hur väl känner du din samling?</h2><p class="small">Tio frågor om korten du äger: vad de kostar, vilket som är dyrast, vilket set de kommer från och vilket kort som har en viss text.</p>`}
+        ${enough ? `<button class="btn primary" id="qzGo">${st?.done ? 'Spela igen' : 'Starta quizet'}</button>` : '<p class="muted">Lägg in minst ett tiotal kort i samlingen först.</p>'}</div>
+      <div class="card"><h2>Veckans topplista</h2>${board.length ? `<ol class="quiz-board">${board.map(b => `<li><span>${esc(b.who)}</span><b>${b.p}/10</b></li>`).join('')}</ol>` : `<p class="muted small">${S.cloud && S.v15 ? 'Ingen i gruppen har spelat den här veckan än.' : 'Topplistan syns när du är inloggad.'}</p>`}
+        <p class="muted small">Varje persons bästa resultat den här veckan (${esc(week.replace('-v', ', vecka '))}). Alla får egna frågor från sin egen samling.</p></div></div>`;
+    $('#qzGo') && ($('#qzGo').onclick = () => { viewQuiz.st = { qs: quizQuestions(10), i: 0, score: 0, picked: null }; render(); });
+    return;
+  }
+  const q = st.qs[st.i];
+  const optHtml = (o, k) => { const cls = st.picked == null ? '' : o === q.right ? 'right' : o === st.picked ? 'wrong' : 'dim';
+    return q.thumbs ? `<button class="quiz-opt quiz-img ${cls}" data-qo="${k}"><img src="${esc(S.cards[o]?.image || '')}" alt="${esc(o)}" loading="lazy"><span>${esc(o)}</span></button>` : `<button class="quiz-opt ${cls}" data-qo="${k}">${esc(o)}</button>`; };
+  $('#app').innerHTML = `${head}<div class="card quiz" style="margin-top:1rem">
+    <div class="row"><span class="muted small">Fråga ${st.i + 1} av ${st.qs.length}</span><span class="spacer"></span><span class="small">Poäng <b>${st.score}</b></span></div>
+    <div class="quiz-bar"><div style="width:${st.i / st.qs.length * 100}%"></div></div>
+    <h2>${esc(q.q)}</h2>
+    ${q.img ? `<img class="quiz-card" src="${esc(q.img)}" alt="${esc(q.name)}">` : ''}${q.text ? `<blockquote class="quiz-text">${esc(q.text)}</blockquote>` : ''}
+    <div class="quiz-opts ${q.thumbs ? 'thumbs' : ''}">${q.opts.map(optHtml).join('')}</div>
+    ${st.picked != null ? `<p class="small">${st.picked === q.right ? '✅ Rätt!' : `❌ Rätt svar: <b>${esc(q.right)}</b>`}${q.after ? `<br><span class="muted">${esc(q.after)}</span>` : ''}</p><button class="btn primary" id="qzNext">${st.i + 1 < st.qs.length ? 'Nästa' : 'Se resultatet'}</button>` : ''}
+  </div>`;
+  $$('[data-qo]').forEach(b => b.onclick = () => { if (st.picked != null) return; st.picked = q.opts[+b.dataset.qo]; if (st.picked === q.right) st.score++; render(); });
+  $('#qzNext') && ($('#qzNext').onclick = () => {
+    st.i++; st.picked = null;
+    if (st.i >= st.qs.length) {
+      st.done = true; st.score = Math.round(st.score / st.qs.length * 10);
+      const b = quizBest(); b.played++;
+      st.newBest = st.score > b.best; b.best = Math.max(b.best, st.score);
+      if (b.week !== week) { b.week = week; b.weekBest = 0; }
+      if (st.score > b.weekBest) { b.weekBest = st.score; postActivity('win', `fick ${st.score}/10 i veckans quiz 🎯`, 'quiz-' + week); if (S.activity) { const mine = S.activity.find(a => a.key === 'quiz-' + week && a.owner === S.profile?.id); if (mine) mine.text = `fick ${st.score}/10 i veckans quiz 🎯`; else S.activity.unshift({ owner: S.profile?.id, kind: 'win', key: 'quiz-' + week, text: `fick ${st.score}/10 i veckans quiz 🎯`, created: new Date().toISOString() }); } }
+      try { localStorage.setItem('lv-quiz', JSON.stringify(b)); } catch {}
+      checkBadges();
+    }
+    render();
+  });
+}
+
 // ---------- matchdetaljer (v14): placering, utslagen av, runda, hur ----------
 const HOW_SV = { liv: 'Liv', gift: 'Gift', befal: 'Befälhavarskada', kombo: 'Kombo', gav: 'Gav upp' };
 function detailsFields(px, g = {}) {
@@ -2917,6 +3089,7 @@ function readDetails(box, px, result, old = {}) {
   const v = id => $('#' + px + id, box)?.value.trim();
   const d = {};
   if (old.order) d.order = old.order;
+  for (const k of ['min', 'mvp', 'mvpMe', 'play']) if (old[k] != null) d[k] = old[k];
   const place = +v('Place') || (result === 'win' ? 1 : 0);
   if (place) d.place = place;
   if (+v('Round')) d.round = +v('Round');
@@ -2931,7 +3104,7 @@ function wireDetails(box, px, oppInput, playersInput) {
   };
   oppInput.addEventListener('input', fill); playersInput.addEventListener('input', fill); fill();
 }
-const detText = d => !d ? '' : [d.place ? `${d.place}:${d.place <= 2 ? 'a' : 'e'} plats` : '', d.by ? `utslagen av ${d.by}` : '', d.round ? `runda ${d.round}` : '', d.how ? HOW_SV[d.how]?.toLowerCase() : ''].filter(Boolean).join(', ');
+const detText = d => !d ? '' : [d.place ? `${d.place}:${d.place <= 2 ? 'a' : 'e'} plats` : '', d.by ? `utslagen av ${d.by}` : '', d.round ? `runda ${d.round}` : '', d.how ? HOW_SV[d.how]?.toLowerCase() : '', d.mvp ? `⭐ ${d.mvpMe ? 'du' : d.mvp} gjorde snyggaste spelet${d.play ? ': ' + d.play : ''}` : ''].filter(Boolean).join(', ');
 
 // ---------- lekanalys ----------
 // Motståndare skrivs som "Jonte (Atraxa), Kalle (Krenko)": namnet före parentesen, befälhavaren i den.
@@ -4043,7 +4216,7 @@ async function renderPush(box) {
 // ---------- gemenskap: aktivitetsflöde, märken, rekord och säsonger (v15) ----------
 function postActivity(kind, text, key) {
   if (!S.cloud || !S.v15 || S.offline || S.profile?.activity === false) return;
-  api('/api/activity', { method: 'POST', body: { kind, text, key } }).then(r => { S.activity = null; if (r && kind !== 'cards') pushSend('feed', { text }); }).catch(() => {});
+  api('/api/activity', { method: 'POST', body: { kind, text, key } }).then(r => { if (!/^quiz-/.test(key)) S.activity = null; if (r && kind !== 'cards' && !/^quiz-/.test(key)) pushSend('feed', { text }); }).catch(() => {});
 }
 // segrar i rad just nu (nyaste först)
 const winStreak = games => { const l = games.slice().sort((a, b) => b.played_on.localeCompare(a.played_on) || String(b.created || '').localeCompare(String(a.created || ''))); let n = 0; while (l[n]?.result === 'win') n++; return { n, from: l[n - 1]?.played_on }; };
@@ -4087,6 +4260,9 @@ const BADGES = [
   { id: 'b5', icon: '🧱', name: 'Byggare', desc: '5 ihopbyggda lekar', ok: x => x.built >= 5 },
   { id: 'wubrg', icon: '🌈', name: 'Regnbåge', desc: 'En lek med alla fem färger', ok: x => x.rainbow },
   { id: 'budget', icon: '🪙', name: 'Snålvarg', desc: 'Vinn med en lek värd under 300 kr', ok: x => x.budgetWin },
+  { id: 'mvp1', icon: '⭐', name: 'Bordets stjärna', desc: 'Röstas fram för matchens snyggaste spel', ok: x => x.mvp >= 1 },
+  { id: 'mvp5', icon: '🌠', name: 'Showman', desc: 'Matchens snyggaste spel 5 gånger', ok: x => x.mvp >= 5 },
+  { id: 'quiz10', icon: '🎯', name: 'Quizmästare', desc: '10 av 10 i quizet', ok: x => x.quiz >= 10 },
 ];
 function gameStats(games) {
   const wins = games.filter(g => g.result === 'win'), days = {};
@@ -4102,6 +4278,8 @@ function myBadgeStats() {
   x.value = sek(names.reduce((a, n) => a + colValue(n), 0));
   x.built = S.decks.filter(dk => dk.built).length;
   x.rainbow = S.decks.some(dk => new Set(dk.cards.filter(c => c.board !== 'maybe').flatMap(c => S.cards[c.name]?.color_identity || [])).size === 5);
+  x.mvp = S.games.filter(g => g.details?.mvpMe).length;
+  x.quiz = quizBest().best;
   x.budgetWin = S.games.some(g => g.result === 'win' && (dk => dk && dk.cards.length >= 40 && sek(deckValue(dk)) < 300)(S.decks.find(dk => dk.id === g.deck_id)));
   return x;
 }
@@ -4156,7 +4334,7 @@ function tabActivity(el) {
     const list = S.activity || [];
     el.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Aktivitet</h2><span class="spacer"></span>
         <label class="small"><input type="checkbox" id="shareAct" ${S.profile.activity !== false ? 'checked' : ''}> Dela min aktivitet</label></div>
-      ${list.length ? `<ul class="feed">${list.slice(0, 30).map(a => `<li><span class="feed-ic">${{ deck: '🛠', streak: '🔥', cards: '📦', badge: '🏅', win: '🏆' }[a.kind] || '•'}</span><span><b>${esc(nameOf(a.owner))}</b> ${esc(a.text)}</span><span class="spacer"></span><span class="muted small">${esc(ago(a.created))}</span></li>`).join('')}</ul>`
+      ${list.length ? `<ul class="feed">${list.slice(0, 30).map(a => `<li><span class="feed-ic">${(/^quiz-/.test(a.key || '') ? '🎯' : /^mvp-/.test(a.key || '') ? '⭐' : /^nem-/.test(a.key || '') ? '😈' : '') || { deck: '🛠', streak: '🔥', cards: '📦', badge: '🏅', win: '🏆' }[a.kind] || '•'}</span><span><b>${esc(nameOf(a.owner))}</b> ${esc(a.text)}</span><span class="spacer"></span><span class="muted small">${esc(ago(a.created))}</span></li>`).join('')}</ul>`
         : '<p class="muted small">Här syns när någon i gruppen bygger en lek, vinner flera i rad, lägger in kort eller får ett märke.</p>'}
       <p class="muted small">Bara gruppen ser flödet. Stänger du av delningen syns inget nytt från dig.</p></div>`;
     $('#shareAct', el).onchange = async e => {
@@ -4305,6 +4483,7 @@ function render() {
   else if (h.startsWith('/draft')) { location.replace('#/matcher/turnering'); return; }
   else if ((m = h.match(/^\/gruppkod\/([\w-]{4,20})$/))) viewJoinLink(decodeURIComponent(m[1]));
   else if (h.startsWith('/samling')) viewCollection();
+  else if (h.startsWith('/quiz')) viewQuiz();
   else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) { const code = m[1] || ''; lazyView('sets', () => typeof viewSets === 'function', () => viewSets(code), 'set'); }
   else if (h.startsWith('/installningar')) viewSettings();
   else viewDecks();

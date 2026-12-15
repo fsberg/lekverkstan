@@ -42,6 +42,9 @@ const cleanDetails = o => {
   if (typeof o.by === 'string' && o.by.trim()) r.by = o.by.trim().slice(0, 40);
   if (['liv', 'gift', 'befal', 'kombo', 'gav'].includes(o.how)) r.how = o.how;
   if (Array.isArray(o.order)) r.order = o.order.slice(0, 10).map(x => String(x).slice(0, 40));
+  if (o.min >= 1 && o.min <= 999) r.min = o.min | 0;
+  if (typeof o.mvp === 'string' && o.mvp.trim()) { r.mvp = o.mvp.trim().slice(0, 40); if (o.mvpMe === true) r.mvpMe = true; }
+  if (typeof o.play === 'string' && o.play.trim()) r.play = o.play.trim().slice(0, 140);
   return r;
 };
 let valueLog = load('valuelog.json', []); // nyast först: [{ day, value_eur, cards, prices }]

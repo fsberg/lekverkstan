@@ -21,6 +21,9 @@
     if (typeof o.by === 'string' && o.by.trim()) r.by = o.by.trim().slice(0, 40);
     if (['liv', 'gift', 'befal', 'kombo', 'gav'].includes(o.how)) r.how = o.how;
     if (Array.isArray(o.order)) r.order = o.order.slice(0, 10).map(x => String(x).slice(0, 40));
+    if (o.min >= 1 && o.min <= 999) r.min = o.min | 0;
+    if (typeof o.mvp === 'string' && o.mvp.trim()) { r.mvp = o.mvp.trim().slice(0, 40); if (o.mvpMe === true) r.mvpMe = true; }
+    if (typeof o.play === 'string' && o.play.trim()) r.play = o.play.trim().slice(0, 140);
     return r;
   };
 
@@ -346,7 +349,7 @@
     // ---------- aktivitetsflöde (v15) ----------
     if (p === '/api/activity' && m === 'GET') {
       if (!v15) return [];
-      const { data, error } = await sb.from('lv_activity').select('id, owner, kind, text, created').order('created', { ascending: false }).limit(80);
+      const { data, error } = await sb.from('lv_activity').select('id, owner, kind, text, key, created').order('created', { ascending: false }).limit(80);
       fail(error); return data;
     }
     if (p === '/api/activity' && m === 'POST') {
