@@ -918,3 +918,48 @@ tr.ordered .ord-tag { opacity: 1; }
 @media (min-width: 700px) { .quiz-opts.thumbs { grid-template-columns: repeat(4, 1fr); } }
 .quiz-board { padding-left: 1.4rem; }
 .quiz-board li { display: flex; justify-content: space-between; padding: .2rem 0; }
+
+/* ---- UX-genomgång 2026-12-15 ---- */
+/* siffror, datum och priser bryts inte mitt i */
+td.num, th.num, .g-date, .g-res { white-space: nowrap; }
+.show-m { display: none; }
+@media (max-width: 600px) {
+  .show-m { display: block; }
+  /* lekens namn får en egen rad, val och knappar under */
+  #deckName { flex: 1 1 calc(100% - 3.5rem) !important; min-width: 0 !important; }
+  .binder-nav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: center; gap: .4rem; }
+  .binder-nav .spacer { display: none; }
+  /* underflikar och filter: en rad som går att svepa i stället för att radbrytas */
+  .seg.subtabs, #colShow { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .seg.subtabs::-webkit-scrollbar, #colShow::-webkit-scrollbar { display: none; }
+  .seg.subtabs button, #colShow button { white-space: nowrap; flex: none; }
+  /* spelloggen som kort */
+  .games-table thead { display: none; }
+  .games-table, .games-table tbody { display: block; }
+  .games-table tr { display: grid; grid-template-columns: 1fr auto; gap: .15rem .6rem; padding: .6rem 0; border-bottom: 1px solid var(--line, var(--border)); }
+  .games-table td { display: block; padding: 0; border: 0; }
+  .games-table .g-deck { grid-column: 1; grid-row: 1; font-weight: 600; }
+  .games-table .g-res { grid-column: 2; grid-row: 1; text-align: right; }
+  .games-table .g-date { grid-column: 1; grid-row: 2; }
+  .games-table .g-act { grid-column: 2; grid-row: 2 / span 2; text-align: right; align-self: end; }
+  .games-table .g-opp { grid-column: 1; grid-row: 3; }
+  /* köplistan som kort */
+  .buy-table thead { display: none; }
+  .buy-table, .buy-table tbody { display: block; }
+  .buy-table tr { display: grid; grid-template-columns: auto 1fr auto; gap: .35rem .6rem; padding: .7rem 0; border-bottom: 1px solid var(--line, var(--border)); }
+  .buy-table td { display: block; padding: 0; border: 0; }
+  .buy-table .b-chk { grid-column: 1; grid-row: 1; }
+  .buy-table .b-name { grid-column: 2; grid-row: 1; }
+  .buy-table .b-n { grid-column: 3; grid-row: 1; font-weight: 700; }
+  .buy-table .b-n::after { content: ' st'; font-weight: 400; color: var(--text-2); }
+  .buy-table .b-al, .buy-table .b-fr, .buy-table .b-links, .buy-table .b-act { grid-column: 2 / 4; }
+  .buy-table .b-links .links { display: flex; flex-wrap: wrap; gap: .3rem; }
+}
+/* lekens historia: titeln får bryta, datumet står kvar till höger */
+.timeline li .row { flex-wrap: nowrap; align-items: baseline; }
+.timeline li .row b { min-width: 0; }
+.timeline li .row .muted.small { white-space: nowrap; }
+/* lekens kortlista: två spalter bara när det finns plats för namnen */
+@media (max-width: 1500px) { #tab .cols-cards { columns: 1; } }
+@media (min-width: 861px) { .nem-row:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; } }
+.nem-row:empty { display: none; }

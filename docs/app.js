@@ -644,7 +644,7 @@ function viewDecks() {
       <div class="body"><b>${esc(d.name)}</b>${d.public ? ' <span class="pill" title="Syns för andra under Utforska">publik</span>' : ''}
         <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span>
         ${d.built ? '<span class="pill good" title="Korten sitter i leken">byggd</span>' : ''}${rec.n ? `<span class="pill" title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}
-        <span class="pill" title="Värde: ${priceWhat()}">${krE(deckValue(d))}</span></div>
+        <span class="pill" title="Värde: ${priceWhat()}">${d.cards.some(c => !S.cards[c.name] && !S.notFound.has(c.name)) ? 'räknar…' : krE(deckValue(d))}</span></div>
         <div class="ownbar" title="Du äger ${Math.round(share * 100)} % av korten"><div style="width:${share * 100}%"></div></div>
         <div class="small ${miss ? 'muted' : 'good'}">${miss ? `Du har ${Math.max(0, deckTotal(d) - miss)} av ${deckTotal(d)} kort` : `✓ Du har alla ${deckTotal(d)} kort`}</div></div></a>`;
   }).join('');
@@ -1717,7 +1717,7 @@ function tabBuy(deck, tab) {
           <button class="btn small primary" id="gotSel" ${sel.size ? '' : 'disabled'}>Markera ${sel.size || ''} valda som köpta</button>
           ${S.v3 ? `<button class="btn small" id="wishSel" ${sel.size ? '' : 'disabled'}>♡ Valda till önskelistan</button>` : ''}
           <span class="muted">Köpta kort läggs i samlingen.</span></div>
-        <div class="table-scroll"><table>
+        <div class="table-scroll"><table class="buy-table">
           <thead><tr><th><input type="checkbox" id="selAll" title="Markera alla"></th><th>Kort</th><th class="num">Antal</th><th>Alara Games</th>${S.cloud ? '<th>Kompisar</th>' : ''}<th>Andra butiker</th><th></th></tr></thead>
           <tbody>${miss.map(m => {
             const r = S.alara[m.name], o = pickOffer(r), info = S.cards[m.name], dear = tooDear(m.name, o);
@@ -1726,10 +1726,10 @@ function tabBuy(deck, tab) {
                   ${r.offers.length > 1 ? `<details class="small"><summary class="muted">${r.offers.length - 1} till</summary>${r.offers.slice(1).map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${kr(x.price)}</a> ${esc(x.condition)} – <span class="muted">${esc(x.title)}</span></div>`).join('')}</details>` : ''}</div>`
               : '<span class="pill warn">ej i lager</span>';
             const fr = offers[m.name.toLowerCase()] || [], od = ordOf(deck, m.name);
-            return `<tr data-name="${esc(m.name)}" class="${m.toBuy ? '' : 'ordered'}"><td><input type="checkbox" data-sel ${sel.has(m.name) ? 'checked' : ''}></td><td><span data-img="${esc(info?.image || '')}">${esc(m.name)}</span><div class="muted small">ca ${krE(info?.eur)}${inBuilt[m.name] ? ` · du har kortet i ${esc(inBuilt[m.name])}` : ''}</div>
+            return `<tr data-name="${esc(m.name)}" class="${m.toBuy ? '' : 'ordered'}"><td class="b-chk"><input type="checkbox" data-sel ${sel.has(m.name) ? 'checked' : ''} aria-label="Välj ${esc(m.name)}"></td><td class="b-name"><span data-img="${esc(info?.image || '')}">${esc(m.name)}</span><div class="muted small">ca ${krE(info?.eur)}${inBuilt[m.name] ? ` · du har kortet i ${esc(inBuilt[m.name])}` : ''}</div>
                 ${m.ordered ? `<div class="small ord-tag">📦 Beställt ${m.ordered} från <b>${esc(od.from)}</b>${od.at ? ` · ${esc(od.at)}` : ''}${m.toBuy ? ` · ${m.toBuy} kvar att köpa` : ''}</div>` : ''}</td>
-              <td class="num">${m.missing}</td><td>${cell}</td>${S.cloud ? `<td class="small">${fr.map(t => `<div title="Till byte">⇄ ${esc(t.ownerName)} har ${t.qty}</div>`).join('') || '<span class="muted">–</span>'}</td>` : ''}<td><div class="links">${buyLinks(m.name).replace(/<a href="https:\/\/www\.alaragames[^>]*>Alara<\/a>/, '')}</div></td>
-              <td><div class="row" style="gap:.3rem;flex-wrap:nowrap">${m.ordered ? `<button class="btn small" data-arrived title="Beställningen har kommit – läggs i samlingen">Kommit ✓</button><button class="icon-btn" data-unord title="Ångra beställt">✕</button>` : `<button class="btn small" data-ord title="Markera som beställt">Beställt…</button><button class="btn small" data-got title="Jag har köpt/fått kortet">Har ✓</button>`}</div></td></tr>`;
+              <td class="num b-n">${m.missing}</td><td class="b-al">${cell}</td>${S.cloud ? `<td class="small b-fr">${fr.map(t => `<div title="Till byte">⇄ ${esc(t.ownerName)} har ${t.qty}</div>`).join('') || '<span class="muted">–</span>'}</td>` : ''}<td class="b-links"><div class="links">${buyLinks(m.name).replace(/<a href="https:\/\/www\.alaragames[^>]*>Alara<\/a>/, '')}</div></td>
+              <td class="b-act"><div class="row" style="gap:.3rem;flex-wrap:nowrap">${m.ordered ? `<button class="btn small" data-arrived title="Beställningen har kommit – läggs i samlingen">Kommit ✓</button><button class="icon-btn" data-unord title="Ångra beställt">✕</button>` : `<button class="btn small" data-ord title="Markera som beställt">Beställt…</button><button class="btn small" data-got title="Jag har köpt/fått kortet">Har ✓</button>`}</div></td></tr>`;
           }).join('')}</tbody></table></div>
       </div>
       <div class="grid" style="align-content:start">
@@ -1982,16 +1982,16 @@ function viewCollection() {
           <h3>Låna ut ett kort</h3><div class="row"><div class="add-bar" id="loanCard"></div><input type="text" id="loanTo" placeholder="Till vem?" maxlength="60" style="width:140px"><input type="number" id="loanQty" min="1" max="99" value="1" style="width:4rem"></div>
           <p class="muted small">Välj kortet i listan så sparas lånet. Utlånade kort markeras med ↗ i dina lekar.</p>`
         : vrows.length && viewCollection.binder ? binderHtml(vrows, viewCollection.page || 0)
-        : vrows.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th>I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
+        : vrows.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="hide-m">Typ</th><th class="hide-m">I lekar</th><th class="num">Värde</th><th class="num">Antal</th>${S.cloud ? '<th class="num" title="Hur många du kan tänka dig att byta bort. Syns för andra i bytesbörsen.">Till byte</th>' : ''}</tr></thead><tbody>
           ${(() => { const seen = new Set(); return vrows.map((r, k) => {
             // versioner av samma kort i följd delar Typ, I lekar och Till byte (en cell som spänner över raderna)
             const n = r.n, p = r.p, first = !seen.has(n), start = k === 0 || vrows[k - 1].n !== n; seen.add(n);
             let span = 1; if (start) while (vrows[k + span]?.n === n) span++;
             const rs = span > 1 ? ` rowspan="${span}"` : '';
             return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${start ? '' : 'ver-row'}${span > 1 ? ' grp' : ''}${!start && vrows[k + 1]?.n !== n ? ' gend' : ''}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
-              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}</td>
+              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}${start && (used[n] || shared[n]) ? `<div class="small muted show-m">${used[n] ? 'I ' + esc([...used[n]].join(', ')) : ''}${shared[n] ? `<span class="warn"> · ⇄ har ${shared[n].own}, behövs ${shared[n].sum}</span>` : ''}</div>` : ''}</td>
             ${start ? `<td class="muted small hide-m"${rs}>${esc((S.cards[n]?.type_line || '').split(' — ')[0])}</td>
-            <td class="small muted"${rs}>${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
+            <td class="small muted hide-m"${rs}>${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
             <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
             ${S.cloud && start ? `<td class="num"${rs}><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade title="Gäller kortet, alla versioner tillsammans" aria-label="Till byte"></td>` : ''}</tr>`; }).join(''); })()}
@@ -2764,11 +2764,11 @@ function viewGames(sub, arg) {
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Per lek</h2>${stats.length ? `<table><thead><tr><th>Lek</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th></tr></thead><tbody>
           ${stats.map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.n}</td><td class="num">${s.win}–${s.loss}–${s.draw}</td><td class="num"><b>${s.pct} %</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Inga matcher loggade än.</p>'}</div>
-        <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
-          ${S.games.slice(0, 100).map(g => `<tr><td class="small">${esc(g.played_on)}</td><td>${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
-            <td><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players} sp.</span></td>
-            <td class="small">${esc(g.opponents)}${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
-            <td style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
+        <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table class="games-table"><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
+          ${S.games.slice(0, 100).map(g => `<tr><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
+            <td class="g-res"><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players}&nbsp;sp.</span></td>
+            <td class="small g-opp">${esc(g.opponents)}${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
+            <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
       </div>
       <div class="card" style="align-self:start"><h2>Logga en match</h2>
         <p><label class="small">Lek<br><select id="gDeck" style="width:100%">${S.decks.slice().sort((a, b) => b.updated - a.updated).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}<option value="">Annan lek…</option></select></label></p>
@@ -2948,7 +2948,8 @@ function tabHistory(deck, tab) {
   const r = deckRecord(games);
   if (games[0]) ev.push({ d: games[0].played_on, ic: '🎲', t: 'Första matchen', s: `${RES_SV[games[0].result]}${games[0].opponents ? ' mot ' + games[0].opponents : ''}` });
   const fw = games.find(g => g.result === 'win');
-  if (fw) ev.push({ d: fw.played_on, ic: '🏆', t: 'Första segern', s: `${fw.opponents ? 'mot ' + fw.opponents + ', ' : ''}match nummer ${games.indexOf(fw) + 1}` });
+  if (fw && fw === games[0]) ev.splice(ev.findIndex(e => e.t === 'Första matchen'), 1, { d: fw.played_on, ic: '🏆', t: 'Första matchen – och första segern', s: fw.opponents ? 'mot ' + fw.opponents : '' });
+  else if (fw) ev.push({ d: fw.played_on, ic: '🏆', t: 'Första segern', s: `${fw.opponents ? 'mot ' + fw.opponents + ', ' : ''}match nummer ${games.indexOf(fw) + 1}` });
   for (const m of [10, 25, 50, 100, 200]) if (games[m - 1]) ev.push({ d: games[m - 1].played_on, ic: '🎉', t: `Match nummer ${m}`, s: `${deckRecord(games.slice(0, m)).pct} % vinster så långt` });
   const bs = bestStreak(games);
   if (bs.n >= 2) ev.push({ d: bs.end, ic: '🔥', t: `Bästa sviten: ${bs.n} segrar i rad`, s: '' });
@@ -2996,10 +2997,13 @@ function quizQuestions(n = 10) {
   const makers = [];
   // vad kostar kortet?
   if (priced.length >= 4) makers.push(() => {
-    const k = shuffle(priced)[0], right = kr0(S.cards[k].eur);
+    const k = shuffle(priced)[0], right = kr0(S.cards[k].eur), num = v => parseInt(v, 10);
     const opts = [right];
-    for (const o of shuffle(priced)) { const v = kr0(S.cards[o].eur); if (!opts.includes(v)) opts.push(v); if (opts.length === 4) break; }
-    for (const f of [0.4, 2.5, 6, 0.15]) { if (opts.length >= 4) break; const v = kr0(S.cards[k].eur * f); if (!opts.includes(v)) opts.push(v); }
+    // varje alternativ minst 60 % ifrån de andra, så att det går att resonera sig fram
+    const far = v => opts.every(o => { const a = num(o), b = num(v); return Math.max(a, b) / Math.max(1, Math.min(a, b)) >= 1.6; });
+    for (const o of shuffle(priced)) { const v = kr0(S.cards[o].eur); if (far(v)) opts.push(v); if (opts.length === 4) break; }
+    for (const f of [0.3, 3, 10, 0.1, 30, 100]) { if (opts.length >= 4) break; const v = kr0(S.cards[k].eur * f); if (far(v)) opts.push(v); }
+    for (const v of ['1 kr', '5 kr', '25 kr', '100 kr', '500 kr', '2000 kr']) { if (opts.length >= 4) break; if (far(v)) opts.push(v); }
     return { q: 'Vad kostar kortet?', img: S.cards[k].image, name: k, opts: shuffle(opts), right };
   });
   // vilket är dyrast?
@@ -3033,7 +3037,7 @@ function viewQuiz() {
   const week = isoWeek();
   if (S.cloud && S.v15 && !S.activity && !viewQuiz.loading) { viewQuiz.loading = true; api('/api/activity').then(a => { S.activity = a || []; viewQuiz.loading = false; if (location.hash.startsWith('#/quiz')) render(); }).catch(() => { viewQuiz.loading = false; }); }
   const board = (S.activity || []).filter(a => a.key === 'quiz-' + week).map(a => ({ who: a.owner === S.profile?.id ? 'Du' : S.users?.find(u => u.id === a.owner)?.name || 'Någon', p: +((a.text.match(/(\d+)\/10/) || [])[1] || 0) })).sort((a, b) => b.p - a.p);
-  const head = `<div class="row"><a href="#/samling" class="icon-btn" aria-label="Tillbaka">←</a><h1>🎯 Quiz</h1><span class="spacer"></span><span class="muted small">Bästa: ${me.best}/10${me.week === week ? ` · veckans: ${me.weekBest}/10` : ''}</span></div>`;
+  const head = `<div class="row"><a href="#/samling" class="icon-btn" aria-label="Tillbaka">←</a><h1>🎯 Quiz</h1><span class="spacer"></span>${me.played ? `<span class="muted small">Bästa: ${me.best}/10${me.week === week ? ` · veckans: ${me.weekBest}/10` : ''}</span>` : ''}</div>`;
   if (!st || st.done) {
     const enough = quizQuestions(4).length >= 4;
     $('#app').innerHTML = `${head}<div class="grid cols-2" style="margin-top:1rem">
@@ -3176,8 +3180,7 @@ function viewAnalysis(sel) {
       <div class="stat"><b>${best}</b><span>längsta vinstsviten</span></div>
       ${avgMin ? `<div class="stat"><b>${avgMin} min</b><span>snittlängd (${mins.length} matcher från livräknaren)</span></div>` : ''}
     </div>
-    ${sel ? '' : `<div style="margin-top:1rem">${nemesisCard(games)}</div>`}
-    ${tips.length ? `<div class="card" style="margin-top:1rem"><h2>Det här sticker ut</h2>${tips.map(t => `<p class="small" style="margin:.3rem 0">${t}</p>`).join('')}</div>` : ''}
+    <div class="grid nem-row" style="margin-top:1rem">${sel ? '' : nemesisCard(games)}${tips.length ? `<div class="card"><h2>Det här sticker ut</h2>${tips.map(t => `<p class="small" style="margin:.3rem 0">${t}</p>`).join('')}</div>` : ''}</div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Form</h2><div class="formrow">${form(asc.slice(-30))}</div><p class="muted small">De senaste ${Math.min(30, asc.length)} matcherna, äldst till vänster. Grön vinst, röd förlust, grå oavgjort.</p></div>
@@ -4490,4 +4493,4 @@ function render() {
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);
   render.last = h;
 }
-addEventListener('hashchange', () => { $('#preview').hidden = true; render(); });
+addEventListener('hashchange', () => { $('#preview').hidden = true; if (!$('#modal').hidden) closeModal(); render(); });
