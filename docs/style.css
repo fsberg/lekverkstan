@@ -883,3 +883,9 @@ tr.ordered .ord-tag { opacity: 1; }
 .badge-ic { font-size: 1.6rem; line-height: 1.2; }
 .records td:first-child { font-size: 1.15rem; width: 1.8rem; }
 #seasonSeg { flex-wrap: wrap; }
+
+/* ärkenemesis */
+.nemesis { border-left: 4px solid var(--bad, #c0392b); }
+.nemesis h2 { margin-bottom: .3rem; }
+.nem-score { font-size: 2rem; margin: .2rem 0; display: flex; gap: .4rem; align-items: baseline; }
+.nem-score .bad { color: var(--bad, #c0392b); }

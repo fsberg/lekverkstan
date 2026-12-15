@@ -577,7 +577,7 @@ async function lifeFinish(w, by) {
         opponents: s.players.filter((_, i) => i !== me).map(p => p.name).join(', '), notes: `Livräknare: ${w === 'draw' ? 'oavgjort' : s.players[+w].name + ' vann'}, ${mins} min`,
         ...(S.v14 ? { details: lifeDetails(s, w, me, mins) } : {}) } });
       S.games = [g, ...S.games.filter(x => x.id !== g.id)];
-      if (typeof afterGameSaved === 'function') afterGameSaved();
+      if (typeof afterGameSaved === 'function') afterGameSaved(g);
       let msg = 'Matchen är sparad';
       if (linked) {
         try { const k = await api('/api/match-log', { method: 'POST', body: { match: mid, players: uids, winner: w === 'draw' ? null : +w, minutes: mins } }); if (k) msg = 'Matchen är sparad hos alla'; }

@@ -2794,7 +2794,7 @@ function viewGames(sub, arg) {
     try {
       const g = await api('/api/games', { method: 'POST', body: { deck_id: d ? d.id : null, deck_name, played_on: $('#gDate').value || today, result, players: +$('#gPlayers').value || 2, opponents: $('#gOpp').value.trim(), notes: $('#gNotes').value.trim(), details: readDetails(document, 'g', result) } });
       S.games.unshift(g); S.games.sort((a, b) => (b.played_on > a.played_on ? 1 : b.played_on < a.played_on ? -1 : 0));
-      toast('Matchen är sparad'); afterGameSaved(); render();
+      toast('Matchen är sparad'); afterGameSaved(g); render();
     } catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
   };
   $('#gm').addEventListener('click', async e => {
@@ -2855,6 +2855,48 @@ function outCard(games) {
     ${pl.length ? `<div class="places">${Object.keys(places).sort((a, b) => a - b).map(p => `<span class="pill">${p}:${p <= 2 ? 'a' : 'e'} × ${places[p]}</span>`).join(' ')}</div>` : ''}
     ${top.length ? `<h3>Slår ut dig oftast</h3><table class="small"><tbody>${top.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${c} ${c === 1 ? 'gång' : 'gånger'}</td><td class="num muted">${Math.round(c / outs * 100)} %</td></tr>`).join('')}</tbody></table>` : ''}
     ${Object.keys(how).length ? `<p class="small muted">Sätt: ${Object.entries(how).sort((a, b) => b[1] - a[1]).map(([k, c]) => `${HOW_SV[k]} ${c}`).join(' · ')}</p>` : ''}</div>`;
+}
+
+// ---------- ärkenemesis ----------
+// den du har sämst resultat mot (minst 3 matcher), och den du slår oftast
+const nemReal = o => o.name && !/^spelare \d+$/i.test(o.name);
+function rivals(games) {
+  const m = {};
+  for (const g of games) {
+    const seen = new Set();
+    for (const o of parseOpps(g.opponents).filter(nemReal)) {
+      const k = o.name.toLowerCase(); if (seen.has(k)) continue; seen.add(k);
+      const r = m[k] = m[k] || { name: o.name, n: 0, win: 0, loss: 0, draw: 0, out: 0, last: '', lastWin: '' };
+      r.n++; r[g.result]++;
+      if (g.played_on > r.last) r.last = g.played_on;
+      if (g.result === 'win' && g.played_on > r.lastWin) r.lastWin = g.played_on;
+    }
+    const by = g.details?.by?.toLowerCase();
+    if (by && m[by]) m[by].out++;
+  }
+  const list = Object.values(m).filter(r => r.n >= 3).map(r => ({ ...r, pct: Math.round(r.win / r.n * 100) }));
+  const nemesis = list.filter(r => r.loss > r.win).sort((a, b) => a.pct - b.pct || b.loss - a.loss || b.out - a.out)[0] || null;
+  const prey = list.filter(r => r.win > r.loss && (!nemesis || r.name !== nemesis.name)).sort((a, b) => b.pct - a.pct || b.win - a.win)[0] || null;
+  return { nemesis, prey };
+}
+function nemesisCard(games) {
+  const { nemesis: n, prey: p } = rivals(games);
+  if (!n && !p) return games.length >= 3 ? '<div class="card nemesis"><h2>😈 Ärkenemesis</h2><p class="small muted">Ingen än. Den du förlorar mest mot (minst 3 matcher) dyker upp här. Skriv vilka ni spelade mot i fältet Mot när du loggar.</p></div>' : '';
+  const since = n?.lastWin ? `Senaste segern mot ${esc(n.name)}: ${esc(n.lastWin)}.` : n ? `Du har aldrig slagit ${esc(n.name)}. Dags för revansch!` : '';
+  return `<div class="card nemesis">
+    ${n ? `<h2>😈 Ärkenemesis: ${esc(n.name)}</h2>
+      <p class="nem-score"><b>${n.win}</b><span>–</span><b class="bad">${n.loss}</b>${n.draw ? `<span class="muted small"> (${n.draw} oavgjorda)</span>` : ''}</p>
+      <p class="small">Du vinner ${n.pct} % av ${n.n} matcher.${n.out ? ` ${esc(n.name)} har slagit ut dig ${n.out} ${n.out === 1 ? 'gång' : 'gånger'}.` : ''} ${since}</p>` : ''}
+    ${p ? `<p class="small${n ? ' muted' : ''}">🎯 Favoritoffer: <b>${esc(p.name)}</b>, du vinner ${p.pct} % (${p.win}–${p.loss}).</p>` : ''}
+  </div>`;
+}
+// efter en sparad seger: slog du din nemesis?
+function nemesisBeaten(g) {
+  if (!g || g.result !== 'win') return;
+  const { nemesis: n } = rivals(S.games.filter(x => x !== g && x.id !== g.id));
+  if (!n || !parseOpps(g.opponents).some(o => o.name.toLowerCase() === n.name.toLowerCase())) return;
+  toast(`😈 Du slog din ärkenemesis ${n.name}!`, 4500);
+  postActivity('win', `slog sin ärkenemesis ${n.name.slice(0, 40)} 😈`, ('nem-' + (g.id || g.played_on) + '-' + n.name.toLowerCase()).slice(0, 80));
 }
 
 // ---------- matchdetaljer (v14): placering, utslagen av, runda, hur ----------
@@ -2961,6 +3003,7 @@ function viewAnalysis(sel) {
       <div class="stat"><b>${best}</b><span>längsta vinstsviten</span></div>
       ${avgMin ? `<div class="stat"><b>${avgMin} min</b><span>snittlängd (${mins.length} matcher från livräknaren)</span></div>` : ''}
     </div>
+    ${sel ? '' : `<div style="margin-top:1rem">${nemesisCard(games)}</div>`}
     ${tips.length ? `<div class="card" style="margin-top:1rem"><h2>Det här sticker ut</h2>${tips.map(t => `<p class="small" style="margin:.3rem 0">${t}</p>`).join('')}</div>` : ''}
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="grid" style="align-content:start">
@@ -4005,7 +4048,8 @@ function postActivity(kind, text, key) {
 // segrar i rad just nu (nyaste först)
 const winStreak = games => { const l = games.slice().sort((a, b) => b.played_on.localeCompare(a.played_on) || String(b.created || '').localeCompare(String(a.created || ''))); let n = 0; while (l[n]?.result === 'win') n++; return { n, from: l[n - 1]?.played_on }; };
 const bestStreak = games => { const l = games.slice().sort((a, b) => a.played_on.localeCompare(b.played_on) || String(a.created || '').localeCompare(String(b.created || ''))); let best = 0, run = 0, end = ''; for (const g of l) { run = g.result === 'win' ? run + 1 : 0; if (run > best) { best = run; end = g.played_on; } } return { n: best, end }; };
-function afterGameSaved() {
+function afterGameSaved(g) {
+  nemesisBeaten(g);
   const s = winStreak(S.games);
   if (s.n >= 3) postActivity('streak', `har vunnit ${s.n} matcher i rad 🔥`, 'streak-' + s.from);
   checkBadges();
