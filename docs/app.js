@@ -2106,6 +2106,7 @@ function viewSettings() {
     ${S.cloud && S.v11 ? `<div class="card"><h2>Grupper</h2>
       <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en grupp med. Bjud in någon genom att skicka gruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
       <div id="groups"><p class="small muted">Laddar grupper…</p></div></div>` : ''}
+    ${S.cloud && S.v16 ? `<div class="card"><h2>Notiser</h2><div id="pushBox"><p class="small muted">Kollar…</p></div></div>` : ''}
     ${S.cloud && S.v8 ? `<div class="card"><h2>Bytesförslag</h2>
       <p class="small muted">Den som har ett kort till byte som saknas i dina lekar eller står på din önskelista får se det under Bytesförslag. Inget annat i din samling eller önskelista visas.</p>
       <label class="chk"><input type="checkbox" id="shareWants" ${S.profile.wants ? 'checked' : ''}> Visa vad jag saknar för den som har kortet till byte</label></div>` : ''}
@@ -2143,6 +2144,7 @@ function viewSettings() {
     catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
   };
   if ($('#groups')) renderGroups();
+  if ($('#pushBox')) renderPush($('#pushBox'));
   if ($('#saveName')) $('#saveName').onclick = async () => {
     const name = $('#dispName').value.trim();
     if (!name) return toast('Skriv ett namn');
@@ -2447,6 +2449,7 @@ function bookModal(t) {
       try {
         const b = await api('/api/bookings', { method: 'POST', body: { seller: t.owner, name: t.name, qty: Math.max(1, Math.min(t.qty, +$('#bkQty', box).value || 1)), note: $('#bkNote', box).value.trim() } });
         S.bookings.unshift({ ...b, other: t.ownerName });
+        pushSend('booking', { name: t.name }, [t.owner]);
         closeModal(); toast(`Bokat hos ${t.ownerName}`); render();
       } catch (e) { toast('Kunde inte boka: ' + e.message, 4000); }
     };
@@ -2484,6 +2487,7 @@ function tabBookings(ex) {
         if (status === 'cancelled' && !confirm(`Ångra bokningen av ${b.name}?${b.moved ? ' Kortet går tillbaka till ' + b.other + '.' : ''}`)) return;
         const was = b.moved;
         Object.assign(b, await api('/api/bookings/' + b.id, { method: 'PUT', body: { status, ...(reply != null ? { reply } : {}) } }));
+        if (!b.mine && (status === 'accepted' || status === 'declined')) pushSend('reply', { name: b.name, status }, [b.requester]);
         if (b.moved !== was && 'moved' in b) {
           await refreshCollection(); loadBookings.sig = S.bookings.filter(x => x.moved).map(x => x.id).sort().join();
           toast(b.moved ? `${b.qty} ex ${b.name} flyttades till ${b.other}` : `${b.name} flyttades tillbaka`, 3500);
@@ -3932,10 +3936,71 @@ function tabLeader(el) {
   api('/api/leaderboard').then(rows => { if (el.isConnected) draw(rows); }).catch(e => { if (el.isConnected) el.innerHTML = `<div class="card empty">Kunde inte hämta: ${esc(e.message)}</div>`; });
 }
 
+// ---------- push-notiser (v16) ----------
+function pushSend(kind, args = {}, to = []) {
+  if (!S.cloud || !S.v16 || S.offline) return;
+  api('/api/push', { method: 'POST', body: { kind, args, to } }).catch(() => {});
+}
+const PUSH_KINDS = [['event', 'Nya spelkvällar i gruppen'], ['tour', 'Inbjudningar till turneringar'], ['booking', 'Bokningar av kort och svar på dina'], ['feed', 'Allt i aktivitetsflödet (nya lekar, segrar i rad, märken)']];
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushSub() { try { const r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch { return null; } }
+async function renderPush(box) {
+  if (!box) return;
+  if (!pushOk()) {
+    box.innerHTML = isIos() && !standalone()
+      ? '<p class="small">På iPhone fungerar notiser när Manakeep ligger på hemskärmen: tryck på <b>Dela</b> i Safari och välj <b>Lägg till på hemskärmen</b>. Öppna sedan Manakeep därifrån och kom tillbaka hit.</p>'
+      : '<p class="small muted">Den här webbläsaren kan inte ta emot notiser.</p>';
+    return;
+  }
+  if (Notification.permission === 'denied') { box.innerHTML = '<p class="small warn">Notiser är blockerade för Manakeep. Tillåt dem i webbläsarens eller telefonens inställningar och ladda om sidan.</p>'; return; }
+  const sub = await pushSub();
+  if (!sub) {
+    box.innerHTML = `<p class="small">Få en notis på den här enheten när något händer i gruppen, även när appen är stängd.</p><button class="btn primary" id="pushOn">🔔 Slå på notiser</button>`;
+    $('#pushOn', box).onclick = async () => {
+      $('#pushOn', box).disabled = true;
+      try {
+        if (await Notification.requestPermission() !== 'granted') { renderPush(box); return; }
+        const reg = await navigator.serviceWorker.ready;
+        const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(window.LV_CONFIG.VAPID_PUBLIC) });
+        const j = s.toJSON(), prefs = { event: true, tour: true, booking: true, feed: false };
+        await api('/api/push-sub', { method: 'PUT', body: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, prefs } });
+        try { localStorage.setItem('lv-push-prefs', JSON.stringify(prefs)); } catch {}
+        toast('Notiserna är påslagna'); renderPush(box);
+      } catch (err) { toast('Kunde inte slå på notiser: ' + err.message, 5000); renderPush(box); }
+    };
+    return;
+  }
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem('lv-push-prefs') || 'null'); } catch {}
+  if (!prefs) { prefs = (await api('/api/push-sub?endpoint=' + encodeURIComponent(sub.endpoint)).catch(() => null))?.prefs || { event: true, tour: true, booking: true, feed: false }; }
+  box.innerHTML = `<p class="small good">✓ Notiser är på för den här enheten.</p>
+    ${PUSH_KINDS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-pp="${k}" ${prefs[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+    <div class="row" style="margin-top:.5rem"><button class="btn small" id="pushTest">Skicka en testnotis</button><span class="spacer"></span><button class="btn small" id="pushOff">Stäng av på den här enheten</button></div>`;
+  box.onchange = async e => {
+    if (!e.target.matches('[data-pp]')) return;
+    prefs = { ...prefs, [e.target.dataset.pp]: e.target.checked };
+    const j = sub.toJSON();
+    try { await api('/api/push-sub', { method: 'PUT', body: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, prefs } }); localStorage.setItem('lv-push-prefs', JSON.stringify(prefs)); }
+    catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
+  };
+  $('#pushTest', box).onclick = async () => {
+    try { const r = await api('/api/push', { method: 'POST', body: { kind: 'test' } }); toast(r?.sent ? 'Testnotisen är skickad' : 'Ingen notis skickades – prova att stänga av och slå på igen', 4000); }
+    catch (err) { toast('Kunde inte skicka: ' + err.message, 5000); }
+  };
+  $('#pushOff', box).onclick = async () => {
+    try { await api('/api/push-sub', { method: 'DELETE', body: { endpoint: sub.endpoint } }); } catch {}
+    try { await sub.unsubscribe(); localStorage.removeItem('lv-push-prefs'); } catch {}
+    toast('Notiserna är avstängda på den här enheten'); renderPush(box);
+  };
+}
+
 // ---------- gemenskap: aktivitetsflöde, märken, rekord och säsonger (v15) ----------
 function postActivity(kind, text, key) {
   if (!S.cloud || !S.v15 || S.offline || S.profile?.activity === false) return;
-  api('/api/activity', { method: 'POST', body: { kind, text, key } }).then(() => { S.activity = null; }).catch(() => {});
+  api('/api/activity', { method: 'POST', body: { kind, text, key } }).then(r => { S.activity = null; if (r && kind !== 'cards') pushSend('feed', { text }); }).catch(() => {});
 }
 // segrar i rad just nu (nyaste först)
 const winStreak = games => { const l = games.slice().sort((a, b) => b.played_on.localeCompare(a.played_on) || String(b.created || '').localeCompare(String(a.created || ''))); let n = 0; while (l[n]?.result === 'win') n++; return { n, from: l[n - 1]?.played_on }; };
@@ -4149,7 +4214,7 @@ function tabEvents(el) {
       if (!title) return toast('Skriv en rubrik');
       if (!options.length) return toast('Föreslå minst en tid');
       if (!S.profile.name) return toast('Sätt ditt namn under Inställningar först', 3500);
-      try { await api('/api/events', { method: 'POST', body: { title, place: $('#evPlace').value.trim(), note: $('#evNote').value.trim(), options: [...new Set(options)] } }); toast('Spelkvällen är skapad'); reload(); }
+      try { await api('/api/events', { method: 'POST', body: { title, place: $('#evPlace').value.trim(), note: $('#evNote').value.trim(), options: [...new Set(options)] } }); toast('Spelkvällen är skapad'); pushSend('event', { title }); reload(); }
       catch (err) { toast('Kunde inte skapa: ' + err.message, 4000); }
       return;
     }

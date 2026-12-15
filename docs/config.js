@@ -2,5 +2,7 @@
 // Aldrig service_role eller sb_secret. Tomt = bara lokalt läge.
 window.LV_CONFIG = {
   SUPABASE_URL: 'https://mrczsglrrdbvpsiyjubg.supabase.co',
+  // publika halvan av notisnyckeln (VAPID); den hemliga finns bara som hemlighet i Supabase
+  VAPID_PUBLIC: 'BExsHm9zwQ8Sd2sK-yL9SpLNd3Bwa6pPafHc1bo1y_VVdrn1o2XngzEd4XFhl2z9AEYzBAOAsPjQb__3aLLCTjo',
   SUPABASE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1yY3pzZ2xycmRidnBzaXlqdWJnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5NDM2MTAsImV4cCI6MjEwODUxOTYxMH0.3pWfShKGqGmPdc3Z1IeOyBoKrkp7TNAQeI03d1IIwpE',
 };

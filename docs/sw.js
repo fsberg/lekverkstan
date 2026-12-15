@@ -1,7 +1,7 @@
 // Manakeep service worker: appen och kortbilder finns kvar utan nät.
 // Appens egna filer hämtas alltid från nätet först (så att uppdateringar syns direkt),
 // bibliotek och kortbilder tas från cachen först.
-const APP = 'lv-app-45', LIB = 'lv-lib-1', IMG = 'lv-img-1';
+const APP = 'lv-app-46', LIB = 'lv-lib-1', IMG = 'lv-img-1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'life.js', 'rules.js', 'tour.js', 'sets.js', 'start.js', 'backend.js', 'config.js', 'icon-96.png', 'favicon-32.png', 'fonts/cinzel-latin.woff2', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
@@ -33,6 +33,22 @@ async function networkFirst(req) {
     return (await cache.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? cache.match('index.html') : Response.error());
   }
 }
+
+// push-notiser: visa dem, och öppna rätt sida i appen vid tryck
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = { body: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Manakeep', { body: m.body || '', icon: 'icon-192.png', badge: 'icon-96.png', tag: m.tag || undefined, data: { url: m.url || './' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list.find(x => x.url.startsWith(self.registration.scope));
+    if (c) { c.focus(); return c.navigate ? c.navigate(url).catch(() => {}) : null; }
+    return self.clients.openWindow(url);
+  }));
+});
 
 self.addEventListener('fetch', e => {
   const req = e.request;

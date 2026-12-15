@@ -212,6 +212,7 @@ function tourList(el) {
     $('#tnGo').disabled = true;
     try {
       const { id } = await api('/api/tournaments', { method: 'POST', body: { name: $('#tnName').value, kind, life: +$('#tnLife').value, players, deck: $('#tnDeck').value || null } });
+      if (typeof pushSend === 'function') pushSend('tour', { name: $('#tnName').value || 'Turnering' }, players);
       viewTourPage.create = false; await loadTours(true); toast('Inbjudningarna är skickade'); location.hash = '#/matcher/turnering/' + id;
     } catch (e) { toast(e.message, 4500); $('#tnGo').disabled = false; }
   };

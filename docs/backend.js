@@ -8,7 +8,7 @@
   if (local || !C.SUPABASE_URL) return;
 
   let sb, user;
-  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false;
+  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false, v16 = false;
 // v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
   const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
     .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
@@ -279,6 +279,8 @@
       // v15: aktivitetsflöde, topplista med detaljer
       const act = v14 ? await sb.from('lv_profiles').select('share_activity').eq('user_id', user.id).maybeSingle() : { error: true };
       v15 = !act.error && !(await sb.from('lv_activity').select('id').limit(0)).error;
+      // v16: push-notiser
+      v16 = v15 && !(await sb.from('lv_push_subs').select('endpoint').limit(0)).error;
       // användare som går att välja som spelare (bara de som har ett namn)
       const us = v10 ? await sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500) : { data: [] };
       v7 = !ev.error && !sh.error;
@@ -293,7 +295,7 @@
         games: g.error ? [] : g.data,
         wishlist: w.error ? [] : w.data.map(wishOut),
         loans: l.error ? [] : l.data,
-        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15,
+        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15, v16,
         users: (us.data || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
         colmeta: v4 ? Object.fromEntries(cm.data.map(r => [r.name, { added: Date.parse(r.added), prints: r.prints || [] }])) : {},
         profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants, activity: v15 ? act.data?.share_activity !== false : false },
@@ -323,6 +325,23 @@
       if (!v8) return [];
       const { data, error } = await sb.rpc('lv_trade_wants');
       fail(error); return data;
+    }
+    // ---------- push-notiser (v16) ----------
+    if (p === '/api/push-sub') {
+      if (!v16) throw new Error('Notiser är inte påslagna i databasen');
+      const ep = String(body.endpoint || url.searchParams.get('endpoint') || '').slice(0, 1000);
+      if (!/^https:\/\//.test(ep)) throw new Error('Ogiltig prenumeration');
+      if (m === 'GET') { const { data, error } = await sb.from('lv_push_subs').select('prefs').eq('endpoint', ep).maybeSingle(); fail(error); return data; }
+      if (m === 'DELETE') { fail((await sb.from('lv_push_subs').delete().eq('endpoint', ep)).error); return { ok: true }; }
+      const pf = body.prefs || {}, prefs = Object.fromEntries(['event', 'tour', 'booking', 'feed'].map(k => [k, !!pf[k]]));
+      fail((await sb.from('lv_push_subs').upsert({ endpoint: ep, owner: user.id, p256dh: String(body.p256dh || '').slice(0, 200), auth: String(body.auth || '').slice(0, 100), prefs })).error);
+      return { prefs };
+    }
+    if (p === '/api/push' && m === 'POST') {
+      if (!v16) return { sent: 0 };
+      const { data, error } = await sb.functions.invoke('push', { body: { kind: body.kind, args: body.args || {}, to: body.to || [] } });
+      if (error) throw new Error(error.message || 'Kunde inte skicka notisen');
+      return data;
     }
     // ---------- aktivitetsflöde (v15) ----------
     if (p === '/api/activity' && m === 'GET') {
