@@ -14,7 +14,11 @@ const json = (body: unknown, status = 200) =>
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') || 'https://manakeep.se', Deno.env.get('VAPID_PUBLIC')!, Deno.env.get('VAPID_PRIVATE')!);
+// nycklarna klistras in för hand: plocka ut själva nyckeln om mellanslag, radbrytningar eller citattecken följt med
+const key = (n: string, min: number) => (String(Deno.env.get(n) || '').match(new RegExp(`[A-Za-z0-9_-]{${min},}`)) || [''])[0];
+let vapidError = '';
+try { webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') || 'https://manakeep.se', key('VAPID_PUBLIC', 80), key('VAPID_PRIVATE', 40)); }
+catch (e) { vapidError = (e as Error).message; console.error('VAPID:', vapidError); }
 
 const APP = 'https://manakeep.se/';
 const cut = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -40,6 +44,7 @@ const limited = (id: string) => {
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Bara POST' }, 405);
+  if (vapidError) return json({ error: 'Notisnyckeln i Supabase är felaktig: ' + vapidError }, 500);
   const auth = req.headers.get('Authorization') || '';
   const userDb = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
   const { data: u } = await userDb.auth.getUser();
@@ -79,6 +84,7 @@ Deno.serve(async req => {
       n++;
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode;
+      console.error('push', code, (err as Error).message);
       if (code === 404 || code === 410) gone.push(s.endpoint); // prenumerationen finns inte längre
     }
   }));
