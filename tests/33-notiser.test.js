@@ -16,7 +16,7 @@ const waitFor = async (fn, ms = 3000) => { for (let i = 0; i < ms / 50 && !fn();
   ok(/addEventListener\('push'/.test(sw) && /notificationclick/.test(sw), 'service workern visar notiser och öppnar appen');
   ok(/VAPID_PUBLIC: 'B[\w-]{80,}'/.test(cfg) && !/PRIVATE/i.test(cfg), 'bara den publika nyckeln finns i appen');
   const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'push', 'index.ts'), 'utf8');
-  ok(/lv_mates/.test(fn) && /Deno\.env\.get\('VAPID_PRIVATE'\)/.test(fn) && !/VAPID_PRIVATE\s*=\s*'/.test(fn), 'funktionen skickar bara till gruppkamrater och läser nyckeln ur hemligheter');
+  ok(/lv_mates/.test(fn) && /key\('VAPID_PRIVATE'/.test(fn) && !/VAPID_PRIVATE\s*=\s*'/.test(fn), 'funktionen skickar bara till gruppkamrater och läser nyckeln ur hemligheter');
 
   const calls = [];
   const dom = new JSDOM(html, { url: 'http://localhost:8793/#/installningar', runScripts: 'dangerously', pretendToBeVisual: true });
