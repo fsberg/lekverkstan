@@ -254,10 +254,22 @@ function roleCounts(deck) {
 
 // ---------- Commander-bracket (uppskattning enligt Wizards bracket-system) ----------
 const MLD = /destroy all (non\w+ )?lands|sacrifices? (all|\w+) lands|lands (you|your opponents|players) control don'?t untap|players can'?t untap more than/i;
-const BRACKET_SV = { 1: 'Exhibition', 2: 'Core', 3: 'Upgraded', 4: 'Optimized' };
+// Wizards lista över game changers (beta-uppdateringen 14 december 2026). Egen lista eftersom Scryfall och sparade kort kan ligga efter.
+const GAME_CHANGERS = new Set(["Drannith Magistrate", "Enlightened Tutor", "Farewell", "Humility", "Serra's Sanctum", "Smothering Tithe", "Teferi's Protection",
+  "Cyclonic Rift", "Displacer Kitten", "Fierce Guardianship", "Force of Will", "Gifts Ungiven", "Intuition", "Mana Drain", "Mystical Tutor", "Narset, Parter of Veils", "Rhystic Study", "Thassa's Oracle",
+  "Ad Nauseam", "Bolas's Citadel", "Braids, Cabal Minion", "Demonic Consultation", "Demonic Tutor", "Entomb", "Griselbrand", "Imperial Seal", "Necropotence", "Opposition Agent", "Orcish Bowmasters", "Tainted Pact", "Tergrid, God of Fright", "Vampiric Tutor",
+  "Gamble", "Jeska's Will", "Underworld Breach",
+  "Crop Rotation", "Gaea's Cradle", "Natural Order", "Seedborn Muse", "Survival of the Fittest", "Sylvan Primordial", "Worldly Tutor",
+  "Aura Shards", "Grand Arbiter Augustin IV", "Notion Thief",
+  "Ancient Tomb", "Chrome Mox", "Field of the Dead", "Gemstone Caverns", "Glacial Chasm", "Grim Monolith", "Lion's Eye Diamond", "Mana Vault", "Mishra's Workshop", "Mox Amber", "Mox Diamond", "Mox Opal", "The One Ring", "The Tabernacle at Pendrell Vale"]);
+// kategorin "Permanent Fast Mana": inte tillåten i bracket 3, högst tre i bracket 4
+const FAST_MANA = new Set(["Ancient Tomb", "Chrome Mox", "Gaea's Cradle", "Gemstone Caverns", "Grim Monolith", "Lion's Eye Diamond", "Mana Vault", "Mishra's Workshop", "Mox Amber", "Mox Diamond", "Mox Opal", "Serra's Sanctum"]);
+const isGC = name => GAME_CHANGERS.has(name) || GAME_CHANGERS.has(String(name).split(' // ')[0]);
+const BRACKET_SV = { 1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited' };
 function bracketInfo(deck) {
   const play = deck.cards.filter(c => c.board === 'main' || c.board === 'commander');
-  const gc = play.filter(c => S.cards[c.name]?.game_changer).map(c => c.name);
+  const gc = [...new Set(play.filter(c => isGC(c.name)).map(c => c.name))];
+  const fast = gc.filter(n => FAST_MANA.has(n));
   const mld = play.filter(c => MLD.test(S.cards[c.name]?.oracle_text || '')).map(c => c.name);
   const extra = play.filter(c => /take an extra turn/i.test(S.cards[c.name]?.oracle_text || '')).map(c => c.name);
   const cmb = S.combos[deck.id]?.data;
@@ -265,15 +277,13 @@ function bracketInfo(deck) {
   const why = [];
   let b = 2;
   if (gc.length) { b = 3; why.push(`${gc.length} game changer${gc.length > 1 ? 's' : ''}`); }
-  if (extra.length >= 2) { b = Math.max(b, 3); why.push(`${extra.length} kort med extra turer`); }
-  if (gc.length > 3) { b = 4; }
-  if (mld.length) { b = 4; why.push('massförstörelse av länder'); }
-  // tvåkortskombos: billiga (kan vinna tidigt) ger bracket 4, dyrare är ok i bracket 3
-  const cost = x => x.uses.reduce((a, n) => a + (S.cards[n]?.cmc ?? 3), 0);
-  const early = two ? two.filter(x => cost(x) <= 6) : [], late = two ? two.filter(x => cost(x) > 6) : [];
-  if (early.length) { b = 4; why.push(`${early.length} billig${early.length > 1 ? 'a' : ''} kombo${early.length > 1 ? 's' : ''} med bara två kort (kan vinna tidigt)`); }
-  if (late.length) { b = Math.max(b, 3); why.push(`${late.length} dyrare kombo${late.length > 1 ? 's' : ''} med två kort (ok i bracket 3)`); }
-  return { b, gc, mld, extra, two, early, late, why };
+  if (fast.length) { b = 4; why.push(`${fast.length} med snabb mana (${fast.join(', ')})`); }
+  if (gc.length > 3) b = Math.max(b, 4);
+  if (extra.length >= 2) { b = Math.max(b, 4); why.push(`${extra.length} kort med extra turer (högst ett i bracket 1–3)`); }
+  if (two?.length) { b = Math.max(b, 4); why.push(`${two.length} kombo${two.length > 1 ? 's' : ''} med bara två kort`); }
+  if (gc.length > 6 || fast.length > 3) b = 5;
+  if (mld.length) { b = 5; why.push('massförstörelse av länder'); }
+  return { b, gc, fast, mld, extra, two, why };
 }
 
 function missingCards(deck, includeMaybe = false) {
@@ -407,7 +417,7 @@ function cardModal(name, deck) {
       <div class="cd-info">
         <p class="muted small" style="margin:0">${esc(c?.type_line || '')}</p>
         <p class="oracle">${esc(c?.oracle_text || '')}</p>
-        <div class="cd-facts">${legal('Commander', c?.legalities.commander)}${legal('Modern', c?.legalities.modern)}${c?.game_changer ? '<span class="pill warn" title="Kortet finns på Wizards lista över game changers och påverkar lekens bracket">game changer</span>' : ''}</div>
+        <div class="cd-facts">${legal('Commander', c?.legalities.commander)}${legal('Modern', c?.legalities.modern)}${c && isGC(c.name) ? '<span class="pill warn" title="Kortet finns på Wizards lista över game changers och påverkar lekens bracket">game changer</span>' : ''}</div>
         <p class="small" style="margin:.5rem 0 0"><b>${krE(c?.eur)}</b> per kort <span class="muted">· Cardmarket ${eur(c?.eur)}</span></p>
       </div>
     </div>
@@ -813,7 +823,7 @@ function cardRow(deck, c) {
   return `<li class="${full ? 'owned' : ''}" data-name="${esc(c.name)}" data-board="${c.board}">
     ${showOwn ? `<label class="own" title="Jag har detta kort"><input type="checkbox" data-own ${full ? 'checked' : ''}>${part ? `<span class="part">${have}/${c.qty}</span>` : ''}</label>` : '<span style="width:1.05rem"></span>'}
     <span class="q">${c.qty}</span>
-    <span class="nm ${info ? '' : 'missing'}" data-open data-img="${esc(ownImg(c.name))}">${esc(c.name)}${info?.game_changer ? ' <span class="gc" title="Game changer">GC</span>' : ''}${lentQty(c.name) ? ` <span class="lent" title="Utlånat: ${esc(S.loans.filter(l => l.name === c.name).map(l => l.borrower).join(', '))}">↗</span>` : ''}${S.taken?.[c.name] ? ` <span class="shared" title="${esc(S.taken[c.name])}">⇄</span>` : S.shared?.[c.name] ? ` <span class="shared" title="Du har ${S.shared[c.name].own} ex men ${S.shared[c.name].sum} behövs i ${esc(S.shared[c.name].decks.map(x => x.name).join(', '))}">⇄</span>` : ''}</span>
+    <span class="nm ${info ? '' : 'missing'}" data-open data-img="${esc(ownImg(c.name))}">${esc(c.name)}${isGC(c.name) ? ' <span class="gc" title="Game changer">GC</span>' : ''}${lentQty(c.name) ? ` <span class="lent" title="Utlånat: ${esc(S.loans.filter(l => l.name === c.name).map(l => l.borrower).join(', '))}">↗</span>` : ''}${S.taken?.[c.name] ? ` <span class="shared" title="${esc(S.taken[c.name])}">⇄</span>` : S.shared?.[c.name] ? ` <span class="shared" title="Du har ${S.shared[c.name].own} ex men ${S.shared[c.name].sum} behövs i ${esc(S.shared[c.name].decks.map(x => x.name).join(', '))}">⇄</span>` : ''}</span>
     <span class="mana">${info ? manaHtml(info.mana_cost) : ''}</span>
     <span class="pr ${ownPrinted(c.name, c.qty) ? 'own' : ''}" title="${ownPrinted(c.name, c.qty) ? 'Räknat på dina versioner' : c.qty > 1 && info?.eur != null ? krE(info.eur) + '/st' : ''}">${cardVal(c.name, c.qty) != null ? krE(cardVal(c.name, c.qty)) : ''}</span>
     <span class="acts">
@@ -1462,7 +1472,7 @@ function tabCombos(deck, tab) {
         <p class="muted small">Kombos där du har alla kort utom ett. Det saknade kortet är markerat.</p>
         ${data.almost.length ? data.almost.map(x => comboHtml(x, deck, true)).join('') : '<p class="muted">Inga.</p>'}</div>
     </div>
-    <p class="muted small">Från Commander Spellbook, sorterat efter hur populära kombona är. Billiga kombos med bara två kort (sammanlagt högst 6 mana) ger bracket 4, dyrare ger bracket 3.</p>`;
+    <p class="muted small">Från Commander Spellbook, sorterat efter hur populära kombona är. Kombos med bara två kort hör hemma i bracket 4 eller högre.</p>`;
     $('#cRe').onclick = () => { tab.innerHTML = '<div class="card"><p class="muted">Letar kombos…</p></div>'; combosFor(deck, true).then(draw, fail); };
   };
   const fail = e => { if (tab.isConnected) tab.innerHTML = `<div class="card empty">Kunde inte hämta kombos: ${esc(e.message)}</div>`; };

@@ -54,14 +54,16 @@ const RULES_SV = {
     </tbody></table>
     <p class="small muted">Manakeep bygger och kontrollerar Commander- och Modern-lekar.</p>`,
   brackets: `<h2>Commander Brackets</h2>
-    <p class="muted">Wizards indelning för att hitta jämna matcher. Prata alltid ihop er före matchen – siffran är en hjälp, inte en regel.</p>
+    <p class="muted">Wizards indelning för att hitta jämna matcher (beta, uppdaterad 14 december 2026). Det är förväntningar att prata om före matchen, inte hårda regler – bordet kan komma överens om annat.</p>
     <table><tbody>
-      <tr><td><b>1</b></td><td><b>Exhibition</b> – tema och skoj före styrka. Inga game changers, ingen massförstörelse av länder, inga kombos med två kort, inga extra turer i följd.</td></tr>
-      <tr><td><b>2</b></td><td><b>Core</b> – ungefär som en förbyggd lek från butiken. Inga game changers, ingen massförstörelse av länder, inga kombos med två kort, inga extra turer i följd.</td></tr>
-      <tr><td><b>3</b></td><td><b>Upgraded</b> – genomtänkta och uppgraderade lekar. Högst 3 game changers, ingen massförstörelse av länder, inga kombos med två kort tidigt i matchen, inga extra turer i följd.</td></tr>
-      <tr><td><b>4</b></td><td><b>Optimized</b> – så starkt som möjligt, bara banlistan gäller.</td></tr>
-      <tr><td><b>5</b></td><td><b>cEDH</b> – turneringsnivå med metan i fokus.</td></tr>
+      <tr><td><b>1</b></td><td><b>Exhibition</b> – tema och skoj före styrka, "rule of cool". Ungefär 9 turer att bygga upp innan man förlorar. Inga game changers, högst en avsiktlig extra tur, inga kombos med två kort, ingen massförstörelse av länder.</td></tr>
+      <tr><td><b>2</b></td><td><b>Battlecruiser</b> – lugnt och framåt, man vinner steg för steg över flera turer. Ungefär 8 turer. Inga game changers, högst en avsiktlig extra tur, inga kombos med två kort, ingen massförstörelse av länder.</td></tr>
+      <tr><td><b>3</b></td><td><b>Clash</b> – stabila lekar med tydlig plan och regelbunden störning. Ungefär 7 turer. Högst 3 game changers och ingen av dem snabb mana, högst en avsiktlig extra tur, inga kombos med två kort, ingen massförstörelse av länder.</td></tr>
+      <tr><td><b>4</b></td><td><b>High-Power</b> – explosivt, kan vinna plötsligt nästan utan bräde. Ungefär 5 turer. Högst 6 game changers varav högst 3 snabb mana. Kombos och extra turer är okej, men ingen massförstörelse av länder.</td></tr>
+      <tr><td><b>5</b></td><td><b>Unlimited</b> – inga begränsningar alls, man spelar för att vinna. Här ingår cEDH.</td></tr>
     </tbody></table>
+    <p class="small muted"><b>Snabb mana</b> (game changers i kategorin "Permanent Fast Mana"): Ancient Tomb, Chrome Mox, Gaea's Cradle, Gemstone Caverns, Grim Monolith, Lion's Eye Diamond, Mana Vault, Mishra's Workshop, Mox Amber, Mox Diamond, Mox Opal, Serra's Sanctum. Sol Ring räknas inte – "varje Commander-lek får en Sol Ring".</p>
+    <p class="small muted"><b>Extra turer:</b> frågan är om du tänker ta mer än en extra tur. Ett Time Warp går bra, två sådana kort (eller ett plus mycket återanvändning) gör det inte.</p>
     <p class="small muted">Manakeep uppskattar bracket under Lista → Kontroll i varje Commander-lek.</p>`,
 };
 // vanliga nyckelord: engelska namnet (som på korten) och en kort förklaring
@@ -233,10 +235,11 @@ function viewRules(sub) {
   const which = viewRules.ban || lists[0][0];
   const data = (viewRules.banData = viewRules.banData || {})[which];
   rl.innerHTML = `<div class="card"><div class="seg" id="banSeg">${lists.map(([k, l]) => `<button data-ban="${k}" class="${k === which ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${data ? `<p class="small muted">${data.length} kort${which === 'is:gamechanger' ? '. Game changers påverkar en Commander-leks bracket.' : which.startsWith('restricted') ? ' – högst ett exemplar i leken.' : ' bannade.'}</p>
+    ${data ? `<p class="small muted">${data.length} kort${which === 'is:gamechanger' ? '. Wizards lista från 14 december 2026 – game changers påverkar en Commander-leks bracket.' : which.startsWith('restricted') ? ' – högst ett exemplar i leken.' : ' bannade.'}</p>
       <ul class="vgrid">${data.map(c => `<li data-name="${esc(c.name)}"><img loading="lazy" src="${esc(c.thumb)}" alt="${esc(c.name)}" data-img="${esc(c.image)}" data-open style="cursor:pointer"><div class="small">${esc(c.name)}</div></li>`).join('')}</ul>`
       : '<p class="muted">Hämtar från Scryfall…</p>'}</div>`;
-  if (!data) api('/api/search?max=175&q=' + encodeURIComponent(which)).then(r => { viewRules.banData[which] = r.cards.sort((a, b) => a.name.localeCompare(b.name)); for (const c of r.cards) S.cards[c.name] = S.cards[c.name] || c; render(); }).catch(e => toast(e.message, 4000));
+  if (!data && which === 'is:gamechanger') ensureCards([...GAME_CHANGERS]).then(() => { viewRules.banData[which] = [...GAME_CHANGERS].map(n => S.cards[n]).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)); render(); }).catch(e => toast(e.message, 4000));
+  else if (!data) api('/api/search?max=175&q=' + encodeURIComponent(which)).then(r => { viewRules.banData[which] = r.cards.sort((a, b) => a.name.localeCompare(b.name)); for (const c of r.cards) S.cards[c.name] = S.cards[c.name] || c; render(); }).catch(e => toast(e.message, 4000));
   rl.onclick = e => {
     const b = e.target.closest('[data-ban]'); if (b) { viewRules.ban = b.dataset.ban; return render(); }
     const o = e.target.closest('[data-open]'); if (o) cardModal(o.closest('li').dataset.name);
