@@ -251,7 +251,7 @@ async function autocomplete(q) {
 
 // ---------- Alara Games ----------
 const ALARA = 'https://www.alaragames.se';
-const ALARA_TTL = 6 * 3600 * 1000;
+const ALARA_TTL = 24 * 3600 * 1000; // högst en hämtning per kort och dygn
 
 function decodeEntities(s) {
   return s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
@@ -304,10 +304,10 @@ async function shopSuggest(s, name) {
   } catch { return []; }
 }
 
-async function alaraLookup(name, fresh) {
+async function alaraLookup(name) {
   const key = 'v2|' + name.toLowerCase();
   const hit = alaraCache[key];
-  if (!fresh && hit && Date.now() - hit.at < ALARA_TTL) return { ...hit.result, cached: true };
+  if (hit && Date.now() - hit.at < ALARA_TTL) return { ...hit.result, cached: true, at: new Date(hit.at).toISOString() };
 
   // Butikens egen sökning: bara varor i lager, billigast först
   const url = `${ALARA}/search?type=product&filter.v.availability=1&sort_by=price-ascending&q=` +
@@ -340,7 +340,7 @@ async function alaraLookup(name, fresh) {
   const others = [];
   for (const s of SHOPS) others.push(...await shopSuggest(s, name));
   const all = [...offers.slice(0, 8), ...others].sort((a, b) => a.price - b.price).slice(0, 24);
-  const result = { name, offers: all, searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}`, shops: ['Alara', ...SHOPS.map(s => s.shop)] };
+  const result = { name, offers: all, searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}`, shops: ['Alara', ...SHOPS.map(s => s.shop)], at: new Date().toISOString() };
   alaraCache[key] = { at: Date.now(), result };
   save('alaracache.json', alaraCache);
   return result;
@@ -498,7 +498,7 @@ async function api(req, res, url) {
   if (p === '/api/alara' && m === 'GET') {
     const name = url.searchParams.get('name') || '';
     if (!name) return send(res, 400, { error: 'name saknas' });
-    return send(res, 200, await alaraLookup(name, url.searchParams.get('fresh') === '1'));
+    return send(res, 200, await alaraLookup(name));
   }
   send(res, 404, { error: 'okänd väg' });
 }

@@ -21,6 +21,7 @@ const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); 
     'Sol Ring': { name: 'Sol Ring', shops: ['Alara'], offers: [{ shop: "Dragon's Lair", title: 'Sol Ring (499) - TRC', set: 'TRC', condition: '', foil: false, price: 20, url: 'https://dragonslair.se/products/z' }] },
     Atraxa: { name: 'Atraxa', offers: [] },
   };
+  const calls = [];
   const dom = new JSDOM(html, { url: 'http://localhost:8793/#/lek/d1', runScripts: 'dangerously', pretendToBeVisual: true });
   const w = dom.window, d = w.document, $ = s => d.querySelector(s);
   w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false });
@@ -28,7 +29,7 @@ const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); 
   w.LV_BACKEND = async (p, o = {}) => {
     if (p === '/api/state') return { decks: [deck], collection: {}, colmeta: {}, trade: {}, games: [], wishlist: [], loans: [], settings: {} };
     if (p === '/api/cards') return { cards, notFound: [] };
-    if (p.startsWith('/api/alara')) return shopData[new URL('http://x' + p).searchParams.get('name')];
+    if (p.startsWith('/api/alara')) { calls.push(p); const n = new URL('http://x' + p).searchParams.get('name'); return { ...shopData[n], at: n === 'Atraxa' ? new Date(Date.now() - 25 * 3600e3).toISOString() : new Date().toISOString() }; }
     return [];
   };
   w.fetch = async () => ({ ok: false, json: async () => ({}) });
@@ -38,7 +39,7 @@ const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); 
   w.S.tab = 'kop'; w.render(); await sleep(50);
   ok(/Kolla lagret i butikerna/.test($('#runAlara')?.textContent || ''), 'knappen gäller alla butiker');
   $('#runAlara').click();
-  for (let i = 0; i < 60 && !/Kolla butikerna igen/.test($('#runAlara')?.textContent || ''); i++) await sleep(50);
+  for (let i = 0; i < 60 && !/Uppdatera lagret/.test($('#runAlara')?.textContent || ''); i++) await sleep(50);
   const row = n => $(`tr[data-name="${n}"]`)?.textContent || '';
   ok(/85/.test(row('Counterspell')) && /Manatorsk/.test(row('Counterspell')) && /från/.test(row('Counterspell')), 'billigaste engelska ej-foil väljs (Manatorsk, från 85 kr)');
   ok(/Dragon's Lair/.test(row('Sol Ring')) && /20/.test(row('Sol Ring')), "Dragon's Lair visas");
@@ -52,6 +53,12 @@ const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); 
   ok(items.length === 3 && /Japanese/.test(items[2].textContent) && /foil/.test(items[0].textContent), 'kortrutan visar alla versioner med foil och språk');
   ok(items[1].getAttribute('data-img')?.includes('4f616706-ec97-4923-bb1e-11a69fbaa1f8'), 'Manatorsk-versionen får rätt bild');
   ok(/i lager hos Alara, Manatorsk, Dragon's Lair, Mythic Market/.test($('#shopBox').textContent), 'butikerna nämns');
+  ok(!/fresh/.test(calls.join()), 'appen kan inte tvinga fram en ny hämtning');
+  const before = calls.length;
+  w.S.tab = 'kop'; w.render(); await sleep(20);
+  ok(/högst en gång per dygn/.test(w.document.querySelector('#tab').textContent), 'köplistan förklarar dygnsgränsen');
+  $('#runAlara').click(); await sleep(300);
+  ok(calls.length === before + 1 && calls.at(-1).includes('Atraxa'), 'Uppdatera frågar bara om kort som är äldre än ett dygn');
   ok(!w.errors.length, 'inga fel ' + w.errors.join('; '));
   process.exit(fails ? 1 : 0);
 })();

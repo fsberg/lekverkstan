@@ -469,7 +469,7 @@ function cardModal(name, deck) {
       const r = await alaraFor(name);
       const list = r.offers || [];
       return list.length ? `<ul class="shop-list">${list.map(o => `<li${o.scry ? ` data-img="https://api.scryfall.com/cards/${esc(o.scry)}?format=image&amp;version=normal"` : ''}>${offerHtml(o)}</li>`).join('')}</ul>
-        <p class="muted" style="margin:.3rem 0">${list.length} i lager hos ${esc((r.shops || ['Alara']).join(', '))}. Hämtat från butikernas sidor, sparas i 6 timmar.${r.partial ? ' Alara svarade inte just nu.' : ''}</p>`
+        <p class="muted" style="margin:.3rem 0">${list.length} i lager hos ${esc((r.shops || ['Alara']).join(', '))}. Hämtat ${esc(shopWhen(r))} från butikernas sidor. Hämtas igen tidigast efter ett dygn.${r.partial ? ' Alara svarade inte just nu.' : ''}</p>`
         : `<p class="muted">Inget i lager hos ${esc((r.shops || ['Alara']).join(', '))} just nu.</p>`;
     });
     // alla set där kortet getts ut, nyaste först, med länk till setet
@@ -1654,11 +1654,16 @@ document.addEventListener('click', e => {
 
 // --- Köpa ---
 // Lager i svenska butiker (Alara, Manatorsk, Dragon's Lair, Mythic Market) – heter alara av historiska skäl
+const shopWhen = r => { if (!r?.at) return 'nyss'; const t = new Date(r.at), today = new Date().toDateString() === t.toDateString(); return (today ? 'i dag ' : 'i går ') + t.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }); };
+const oldestShop = miss => { const rs = miss.map(m => S.alara[m.name]).filter(r => r?.at); if (!rs.length) return ''; return shopWhen(rs.reduce((a, b) => Date.parse(a.at) < Date.parse(b.at) ? a : b)); };
 const offerTxt = o => [o.set, o.condition, o.foil ? 'foil' : '', o.lang].filter(Boolean).join(' · ');
 const offerHtml = o => `<a href="${esc(o.url)}" target="_blank" rel="noopener"><span class="price">${o.from ? '<span class="muted small">från </span>' : ''}${kr(o.price)}</span></a> <b class="shop">${esc(o.shop || 'Alara')}</b> <span class="muted">${esc(offerTxt(o))}</span>`;
-async function alaraFor(name, fresh) {
-  if (!fresh && S.alara[name]) return S.alara[name];
-  const r = await api('/api/alara?name=' + encodeURIComponent(name) + (fresh ? '&fresh=1' : ''));
+// butikerna frågas högst en gång per kort och dygn (servern sparar svaret i 24 timmar)
+const SHOP_TTL = 24 * 3600e3;
+const shopAge = r => r?.at ? Date.now() - Date.parse(r.at) : 0;
+async function alaraFor(name) {
+  if (S.alara[name] && shopAge(S.alara[name]) < SHOP_TTL) return S.alara[name];
+  const r = await api('/api/alara?name=' + encodeURIComponent(name));
   S.alara[name] = r; return r;
 }
 // beställda kort: sparas på kortet i leken (första raden som inte är "kanske") som ord = { q, from, at }
@@ -1732,7 +1737,8 @@ function tabBuy(deck, tab) {
     <div class="grid cols-2">
       <div class="card">
         <div class="row"><h2 style="margin:0">Det här saknar du (${miss.reduce((a, m) => a + m.missing, 0)} kort)</h2><span class="spacer"></span>
-          <button class="btn primary" id="runAlara" title="Alara, Manatorsk, Dragon's Lair och Mythic Market">${checked ? 'Kolla butikerna igen' : 'Kolla lagret i butikerna'}</button></div>
+          <button class="btn primary" id="runAlara" title="Alara, Manatorsk, Dragon's Lair och Mythic Market">${checked ? 'Uppdatera lagret' : 'Kolla lagret i butikerna'}</button></div>
+        <p class="small muted" style="margin:.3rem 0 0">Priserna hämtas högst en gång per dygn och kort, så att vi inte belastar butikerna.${(t => t ? ` Äldsta hämtningen: ${t}.` : '')(oldestShop(miss))}</p>
         <div class="progress" id="prog" hidden style="margin:.6rem 0"><div style="width:0"></div></div>
         <div class="row small" style="margin:.6rem 0"><button class="btn small" id="selAlara" ${checked ? '' : 'disabled'}>Markera allt som finns i butik</button>
           <button class="btn small" id="ordSel" ${sel.size ? '' : 'disabled'}>📦 ${sel.size || ''} valda som beställda…</button>
@@ -1854,11 +1860,10 @@ function tabBuy(deck, tab) {
   showRun();
   $('#runAlara').onclick = async () => {
     if (S.alaraRun) return;
-    const fresh = checked === miss.length;
     const run = S.alaraRun = { done: 0, total: miss.length, errors: 0 };
     showRun();
     for (const m of miss) {
-      if (fresh || !S.alara[m.name]) await alaraFor(m.name, fresh).catch(() => run.errors++);
+      await alaraFor(m.name).catch(() => run.errors++);
       run.done++;
       if (S.tab === 'kop') showRun();
     }
@@ -2137,7 +2142,7 @@ function viewSettings() {
       <p class="small muted">Priserna kommer från Cardmarket via Scryfall och gäller billigaste versionen, eller den version du angett i samlingen, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr).
         <b>Svensk butik</b> lägger på 30 %, ungefär vad Alara tar mer för samma version. <b>Cardmarket</b> visar vad korten kostar där, utan frakt. Priserna hämtas om var tredje dag.
         Prislarmen syns i klockan. ${S.v7 ? `Kort du äger jämförs med värdet för en vecka sedan och måste ha stigit minst ${ALARM_MIN_KR} kr. ` : ''}Önskekort jämförs med det högsta priset sedan du senast markerade larmet som läst.
-        Lager och priser från Alara, Manatorsk, Dragon's Lair och Mythic Market hämtas från butikernas öppna sidor, sparas i 6 timmar och visar bara det som finns i lager.</p>
+        Lager och priser från Alara, Manatorsk, Dragon's Lair och Mythic Market hämtas från butikernas öppna sidor, hämtas högst en gång per dygn och kort och visar bara det som finns i lager.</p>
       <div class="seg" id="priceSeg" role="group" aria-label="Prisnivå">${[['butik', 'Svensk butik'], ['cm', 'Cardmarket']].map(([k, l]) => `<button data-price-set="${k}" class="${S.priceLevel === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <label class="chk">Prislarm när ett kort ändras minst
         <select id="alarmSel">${[[0, 'Av'], [15, '15 %'], [25, '25 %'], [50, '50 %']].map(([v, l]) => `<option value="${v}" ${alarmPct() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -3298,7 +3303,7 @@ async function checkWishlist(force) {
   checkWishlist.busy = true;
   try {
     for (const w of due) {
-      const r = await alaraFor(w.name, force).catch(() => null);
+      const r = await alaraFor(w.name).catch(() => null);
       if (!r) continue;
       const o = bestOffer(r), price = o ? o.price : null;
       const wasOk = w.in_stock && (w.max_price == null || (w.last_price != null && w.last_price <= w.max_price));

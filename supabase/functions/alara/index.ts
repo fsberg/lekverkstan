@@ -1,11 +1,11 @@
 // Lager och pris för ett kortnamn i svenska butiker: Alara Games, Manatorsk, Dragon's Lair och Mythic Market.
 // Kräver inloggad användare (verify_jwt). Butikernas sökning tillåter inte anrop direkt från webbläsaren, därför går det via här.
-// Svaret sparas i 6 timmar, så varje butik får högst en fråga per kort och 6 timmar.
+// Svaret sparas i 24 timmar och kan inte tvingas fram tidigare, så varje butik får högst en fråga per kort och dygn.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const ALARA = 'https://www.alaragames.se';
 const UA = 'Lekverkstan/1.0 (privat lekbyggare)';
-const TTL_MS = 6 * 3600 * 1000;
+const TTL_MS = 24 * 3600 * 1000;
 const PER_MINUTE = 60;
 
 const cors = {
@@ -110,16 +110,15 @@ Deno.serve(async req => {
   const { data: u, error: ue } = await admin.auth.getUser(token);
   if (ue || !u?.user) return json({ error: 'Logga in först' }, 401);
 
-  let body: { name?: string; fresh?: boolean } = {};
+  let body: { name?: string } = {};
   try { body = await req.json(); } catch { /* tomt */ }
   const name = String(body.name || '').trim().slice(0, 150);
   if (!name) return json({ error: 'name saknas' }, 400);
   const key = 'v2|' + name.toLowerCase(); // v2: alla butiker
 
-  if (!body.fresh) {
-    const { data: hit } = await admin.from('lv_alara_cache').select('result, fetched_at').eq('name', key).maybeSingle();
-    if (hit && Date.now() - new Date(hit.fetched_at).getTime() < TTL_MS) return json({ ...hit.result, cached: true });
-  }
+  // högst en hämtning per kort och dygn, för alla användare tillsammans
+  const { data: hit } = await admin.from('lv_alara_cache').select('result, fetched_at').eq('name', key).maybeSingle();
+  if (hit && Date.now() - new Date(hit.fetched_at).getTime() < TTL_MS) return json({ ...hit.result, cached: true, at: hit.fetched_at });
 
   // enkel gräns per användare och minut, så att ingen råkar hamra på butiken
   const minute = new Date(Math.floor(Date.now() / 60000) * 60000).toISOString();
@@ -128,9 +127,9 @@ Deno.serve(async req => {
   await admin.from('lv_alara_usage').upsert({ user_id: u.user.id, minute, calls: (use?.calls || 0) + 1 });
 
   try {
-    const result = await lookup(name);
-    // ett svar där Alara inte svarade sparas inte, så att nästa försök frågar igen
-    if (!result.partial) await admin.from('lv_alara_cache').upsert({ name: key, result, fetched_at: new Date().toISOString() });
+    const result = { ...(await lookup(name)), at: new Date().toISOString() };
+    // alla svar sparas ett dygn, även när någon butik inte svarade – annars kunde de andra frågas om och om igen
+    await admin.from('lv_alara_cache').upsert({ name: key, result, fetched_at: result.at });
     return json(result);
   } catch (e) {
     return json({ error: (e as Error).message }, 502);

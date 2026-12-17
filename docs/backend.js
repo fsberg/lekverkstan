@@ -653,7 +653,7 @@
       return status === 404 ? [] : (b.data || []).map(r => ({ date: r.published_at, text: r.comment, source: r.source }));
     }
     if (p === '/api/alara') {
-      const { data, error } = await sb.functions.invoke('alara', { body: { name: url.searchParams.get('name'), fresh: url.searchParams.get('fresh') === '1' } });
+      const { data, error } = await sb.functions.invoke('alara', { body: { name: url.searchParams.get('name') } });
       if (error) {
         let msg = error.message;
         try { msg = (await error.context.json()).error || msg; } catch {}
