@@ -963,3 +963,12 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 @media (max-width: 1500px) { #tab .cols-cards { columns: 1; } }
 @media (min-width: 861px) { .nem-row:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; } }
 .nem-row:empty { display: none; }
+
+/* ---------- lekens bild (v17) ---------- */
+.cover-now { height: 120px; border-radius: 10px; margin: .6rem 0; background: var(--surface-2) center 20% / cover; }
+.cover-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .6rem; margin-top: .6rem; }
+#covSearch input { width: 100%; }
+.cover-opt { display: flex; flex-direction: column; gap: .25rem; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.cover-opt:hover, .cover-opt:focus-visible { border-color: var(--accent); }
+.cover-opt img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+.cover-opt span { font-size: .78rem; padding: 0 .2rem .2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

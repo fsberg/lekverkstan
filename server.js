@@ -31,6 +31,7 @@ let trade = load('trade.json', {}); // lokalt: bara egen markering, ingen bytesb
 let wishlist = load('wishlist.json', []);
 let loans = load('loans.json', []);
 // v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
+const cleanCover = s => typeof s === 'string' && s.length <= 300 && /^https:\/\/cards\.scryfall\.io\/art_crop\/(front|back)\/\w\/\w\/[0-9a-f-]{36}\.jpg(\?\d+)?$/.test(s) ? s : '';
 const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
   .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
   .filter(e => Object.keys(e.c).length);
@@ -412,6 +413,7 @@ async function api(req, res, url) {
       if (typeof b.built === 'boolean') d.built = b.built;
       if (Array.isArray(b.versions)) d.versions = b.versions.slice(0, 20);
       if (Array.isArray(b.log)) d.log = cleanLog(b.log);
+      if (typeof b.cover === 'string') d.cover = cleanCover(b.cover);
       if (Array.isArray(b.cards)) d.cards = b.cards.filter(c => c && c.name).map(c => ({
         name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
         board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',

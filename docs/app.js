@@ -757,9 +757,10 @@ function viewDeck(id) {
     } catch (err) { deck.built = !on; render(); toast('Kunde inte spara: ' + err.message); }
   };
   $('#deckMore').onclick = () => openModal(`<div class="row"><h2 style="margin:0">${esc(deck.name)}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
-    <div class="menu-list"><button class="btn" id="mShare">🖼 Dela som bild</button><button class="btn" id="cmpDeck">⇄ Jämför med en annan lek</button><button class="btn" id="mExport">⇩ Importera / exportera</button><button class="btn danger" id="delDeck">🗑 Radera leken</button></div>`, box => {
+    <div class="menu-list"><button class="btn" id="mCover">🎨 Välj lekens bild</button><button class="btn" id="mShare">🖼 Dela som bild</button><button class="btn" id="cmpDeck">⇄ Jämför med en annan lek</button><button class="btn" id="mExport">⇩ Importera / exportera</button><button class="btn danger" id="delDeck">🗑 Radera leken</button></div>`, box => {
     $('#cmpDeck', box).onclick = () => compareModal(deck);
     $('#mShare', box).onclick = () => shareDeckImage(deck);
+    $('#mCover', box).onclick = () => coverModal(deck);
     $('#mExport', box).onclick = () => { closeModal(); S.tab = 'text'; render(); };
     $('#delDeck', box).onclick = () => delDeck();
   });
@@ -2309,8 +2310,49 @@ function ownedShare(d) {
   return need ? have / need : 1;
 }
 function deckArt(d) {
+  if (d.cover) return d.cover;
   const c = d.cards.find(x => x.board === 'commander') || d.cards.find(x => x.board === 'main' && mainType(S.cards[x.name]) !== 'Land');
   return c && (S.cards[c.name]?.image || '').replace('/normal/', '/art_crop/');
+}
+
+// välj lekens bild: ett kort ur leken eller vilket kort som helst, och vilken version av bilden
+const artOf = url => String(url || '').replace(/\/(small|normal|large)\//, '/art_crop/');
+function coverModal(deck) {
+  const names = [...new Set(deck.cards.filter(c => c.board === 'commander').concat(deck.cards.filter(c => c.board === 'main')).map(c => c.name))].filter(n => S.cards[n]?.image);
+  const opt = (url, label, attrs) => `<button class="cover-opt" ${attrs}><img loading="lazy" src="${esc(url)}" alt=""><span>${esc(label)}</span></button>`;
+  openModal(`<div class="row"><h2 style="margin:0">Lekens bild</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+    <div class="cover-now" style="background-image:url('${esc(deckArt(deck) || '').replace(/'/g, '%27')}')"></div>
+    <p class="muted small">Tryck på ett kort för att se alla versioner av bilden. Du kan också söka på vilket kort som helst.</p>
+    <div class="row"><div id="covSearch" style="flex:1;position:relative"></div>${deck.cover ? '<button class="btn small" id="covReset" title="Använd befälhavaren eller första kortet igen">Automatisk</button>' : ''}</div>
+    <div id="covBody"></div>`, box => {
+    const body = $('#covBody', box);
+    const set = url => {
+      deck.cover = url; saveDeckSoon(deck); closeModal(); render();
+      toast(url ? 'Ny bild på leken' : 'Leken använder automatisk bild igen', 2500);
+      if (url && S.cloud && !S.v17) setTimeout(() => toast('Bilden sparas bara i den här webbläsaren tills databasen är uppdaterad (v17)', 4500), 2600);
+    };
+    const showCards = () => {
+      body.innerHTML = names.length ? `<h3>Kort i leken</h3><div class="cover-grid">${names.map(n => opt(artOf(S.cards[n].image), n, `data-name="${esc(n)}"`)).join('')}</div>` : '<p class="muted">Inga kortbilder hämtade än. Sök på ett kort ovanför.</p>';
+    };
+    const showPrints = async name => {
+      body.innerHTML = `<p class="muted">Hämtar versioner av ${esc(name)}…</p>`;
+      let prints = [];
+      try { prints = await api('/api/prints?name=' + encodeURIComponent(name)); } catch (e) { toast(e.message); }
+      const seen = new Set();
+      const list = prints.filter(p => p.thumb && (p.lang === 'en' || !prints.some(q => q.lang === 'en'))).filter(p => { const u = artOf(p.thumb); if (seen.has(u)) return false; seen.add(u); return true; });
+      if (!list.length && S.cards[name]?.image) list.push({ thumb: S.cards[name].image, set_name: '' });
+      body.innerHTML = `<div class="row"><button class="btn small" id="covBack">← Alla kort</button><b>${esc(name)}</b><span class="muted small">${list.length} bild${list.length === 1 ? '' : 'er'}</span></div>
+        <div class="cover-grid">${list.map(p => opt(artOf(p.thumb), [p.released?.slice(0, 4), p.set_name].filter(Boolean).join(' · ') || name, `data-url="${esc(artOf(p.thumb))}"`)).join('')}</div>`;
+      $('#covBack', box).onclick = showCards;
+    };
+    body.onclick = e => {
+      const b = e.target.closest('.cover-opt'); if (!b) return;
+      if (b.dataset.url) set(b.dataset.url); else showPrints(b.dataset.name);
+    };
+    addCardUI($('#covSearch', box), name => showPrints(name), 'Sök vilket kort som helst…');
+    if ($('#covReset', box)) $('#covReset', box).onclick = () => set('');
+    showCards();
+  });
 }
 
 function viewExplore(sub) {
