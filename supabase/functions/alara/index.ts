@@ -1,11 +1,12 @@
-// Alara Games-lager för ett kortnamn. Kräver inloggad användare (verify_jwt).
-// Butikens sökning tillåter inte anrop direkt från webbläsaren, därför går det via här.
+// Lager och pris för ett kortnamn i svenska butiker: Alara Games, Manatorsk, Dragon's Lair och Mythic Market.
+// Kräver inloggad användare (verify_jwt). Butikernas sökning tillåter inte anrop direkt från webbläsaren, därför går det via här.
+// Svaret sparas i 6 timmar, så varje butik får högst en fråga per kort och 6 timmar.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const ALARA = 'https://www.alaragames.se';
 const UA = 'Lekverkstan/1.0 (privat lekbyggare)';
 const TTL_MS = 6 * 3600 * 1000;
-const PER_MINUTE = 120;
+const PER_MINUTE = 60;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -25,21 +26,61 @@ function titleMatches(title: string, name: string) {
   for (const cand of [n, n.split(' // ')[0]]) {
     if (!t.startsWith(cand)) continue;
     const rest = t.slice(cand.length).trimStart();
-    if (rest === '' || rest.startsWith('[') || rest.startsWith('(') || rest.startsWith('//')) {
+    if (rest === '' || rest.startsWith('[') || rest.startsWith('(') || rest.startsWith('//') || rest.startsWith('- ')) {
       return !/\bart card\b|\btoken\b|\bcheck(list)? card\b|\bsubstitute card\b/i.test(t.slice(cand.length));
     }
   }
   return false;
 }
 
+// Andra Shopify-butiker: butikens snabbsökning (en fråga per butik), bara varor i lager
+const SHOPS = [
+  { shop: 'Manatorsk', base: 'https://manatorsk.com' },
+  { shop: "Dragon's Lair", base: 'https://dragonslair.se' },
+  { shop: 'Mythic Market', base: 'https://mythicmarket.se' },
+];
+type Offer = { shop: string; title: string; condition: string; foil: boolean; price: number; url: string; set?: string; lang?: string; scry?: string; from?: boolean };
+async function suggest(s: { shop: string; base: string }, name: string): Promise<Offer[]> {
+  const url = `${s.base}/search/suggest.json?q=${encodeURIComponent(name.split(' // ')[0])}&resources[type]=product&resources[limit]=10` +
+    '&resources[options][unavailable_products]=hide&resources[options][fields]=title';
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return [];
+    const j = await r.json();
+    const out: Offer[] = [];
+    for (const p of j?.resources?.results?.products || []) {
+      const t = decode(String(p.title || ''));
+      if (!p.available || !/single|singel/i.test(p.type || '') || !titleMatches(t, name)) continue;
+      const tags: string[] = p.tags || [];
+      const tag = (k: string) => (tags.find(x => x.startsWith(k + '_')) || '').slice(k.length + 1);
+      const dl = t.match(/\(([\w-]+)\) - ([A-Z0-9]{2,6})$/);
+      const lang = tag('Lang');
+      out.push({
+        shop: s.shop, title: t, condition: '', from: Number(p.price_min) < Number(p.price_max),
+        foil: /foil/i.test(t) || tag('Foil') === 'Foil', price: Number(p.price_min), url: `${s.base}/products/${p.handle}`,
+        set: tag('Set') || (dl ? dl[2] : '') || (t.match(/\[([^\]]+)\]/) || [])[1] || (t.match(/ - ([^()]+)$/) || [])[1] || '',
+        ...(lang && lang !== 'English' ? { lang } : {}),
+        ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.test(p.handle) ? { scry: p.handle.slice(0, 36) } : {}),
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
 async function lookup(name: string) {
+  const [alara, ...others] = await Promise.all([lookupAlara(name).catch(() => null), ...SHOPS.map(s => suggest(s, name))]);
+  const offers = [...(alara?.offers || []), ...others.flat()].sort((a, b) => a.price - b.price).slice(0, 24);
+  return { name, offers, ...(alara ? {} : { partial: true }), searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}`, shops: ['Alara', ...SHOPS.map(s => s.shop)] };
+}
+
+async function lookupAlara(name: string) {
   const url = `${ALARA}/search?type=product&filter.v.availability=1&sort_by=price-ascending&q=` +
     encodeURIComponent(`title:"${name.split(' // ')[0]}"`);
   const r = await fetch(url, { headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`${r.status} från Alara`);
   const html = await r.text();
   const handles = [...new Set([...html.matchAll(/"handle":"([^"]+)"/g)].map(m => m[1]))];
-  const offers: Record<string, unknown>[] = [];
+  const offers: Offer[] = [];
   for (const h of handles.slice(0, 8)) {
     const pr = await fetch(`${ALARA}/products/${h}.js`, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
     if (!pr.ok) continue;
@@ -48,15 +89,16 @@ async function lookup(name: string) {
     for (const v of p.variants || []) {
       if (!v.available) continue;
       offers.push({
-        title: p.title, condition: v.title,
+        shop: 'Alara', set: (decode(p.title).match(/\[([^\]]+)\]/) || [])[1] || '',
+        title: decode(p.title), condition: v.title,
         foil: /foil/i.test(v.title) || /foil/i.test(p.title),
         price: v.price / 100, url: `${ALARA}/products/${h}?variant=${v.id}`,
       });
     }
     if (offers.length >= 6) break;
   }
-  offers.sort((a, b) => (a.price as number) - (b.price as number));
-  return { name, offers: offers.slice(0, 6), searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}` };
+  offers.sort((a, b) => a.price - b.price);
+  return { offers: offers.slice(0, 8) };
 }
 
 Deno.serve(async req => {
@@ -72,7 +114,7 @@ Deno.serve(async req => {
   try { body = await req.json(); } catch { /* tomt */ }
   const name = String(body.name || '').trim().slice(0, 150);
   if (!name) return json({ error: 'name saknas' }, 400);
-  const key = name.toLowerCase();
+  const key = 'v2|' + name.toLowerCase(); // v2: alla butiker
 
   if (!body.fresh) {
     const { data: hit } = await admin.from('lv_alara_cache').select('result, fetched_at').eq('name', key).maybeSingle();
@@ -87,7 +129,8 @@ Deno.serve(async req => {
 
   try {
     const result = await lookup(name);
-    await admin.from('lv_alara_cache').upsert({ name: key, result, fetched_at: new Date().toISOString() });
+    // ett svar där Alara inte svarade sparas inte, så att nästa försök frågar igen
+    if (!result.partial) await admin.from('lv_alara_cache').upsert({ name: key, result, fetched_at: new Date().toISOString() });
     return json(result);
   } catch (e) {
     return json({ error: (e as Error).message }, 502);

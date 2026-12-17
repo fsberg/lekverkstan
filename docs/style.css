@@ -972,3 +972,9 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .cover-opt:hover, .cover-opt:focus-visible { border-color: var(--accent); }
 .cover-opt img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
 .cover-opt span { font-size: .78rem; padding: 0 .2rem .2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- svenska butiker ---------- */
+.offer .shop, .shop-list .shop { font-weight: 600; font-size: .85em; }
+.shop-list { list-style: none; padding: 0; margin: .4rem 0; display: grid; gap: .3rem; }
+.shop-list li { padding: .3rem .5rem; border-radius: 6px; background: var(--surface-2); }
+.shop-sum { margin: .2rem 0 .6rem; padding-left: 1.1rem; }

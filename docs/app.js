@@ -437,8 +437,8 @@ function cardModal(name, deck) {
       ${c?.eur != null && sek(c.eur) >= 10 ? '<button class="btn small" id="cheapGo" title="Billigare kort som gör samma sak">Billigare alternativ</button>' : ''}
       <button class="btn small danger" id="rmDeck">Ta bort ur leken</button>
     </div></section>` : ''}
-    <div class="cd-more">${c?.id ? '<button class="btn small" id="rulGo" aria-expanded="false">▸ Regelfrågor</button>' : ''}<button class="btn small" id="setsGo" aria-expanded="false">▸ Vilka set finns kortet i?</button></div>
-    <div id="rulBox" class="small"></div><div id="setsBox" class="small"></div>
+    <div class="cd-more"><button class="btn small" id="shopGo" aria-expanded="false">▸ I lager i svenska butiker</button>${c?.id ? '<button class="btn small" id="rulGo" aria-expanded="false">▸ Regelfrågor</button>' : ''}<button class="btn small" id="setsGo" aria-expanded="false">▸ Vilka set finns kortet i?</button></div>
+    <div id="shopBox" class="small"></div><div id="rulBox" class="small"></div><div id="setsBox" class="small"></div>
     <div class="links" style="margin-top:.8rem">${buyLinks(name)}${c?.scryfall ? `<a href="${esc(c.scryfall)}" target="_blank" rel="noopener">Scryfall</a>` : ''}</div>`, box => {
     box.classList.add('cd');
     const reopen = () => { render(); cardModal(name, deck); };
@@ -463,6 +463,14 @@ function cardModal(name, deck) {
     if ($('#rulGo', box)) toggle($('#rulGo', box), $('#rulBox', box), async () => {
       const r = await api('/api/rulings?id=' + c.id);
       return r.length ? r.map(x => `<p style="margin:.3rem 0"><span class="muted">${esc(x.date)}</span> ${esc(x.text)}</p>`).join('') : '<p class="muted">Inga förtydliganden för det här kortet.</p>';
+    });
+    // alla versioner i lager hos de svenska butikerna, billigast först
+    toggle($('#shopGo', box), $('#shopBox', box), async () => {
+      const r = await alaraFor(name);
+      const list = r.offers || [];
+      return list.length ? `<ul class="shop-list">${list.map(o => `<li${o.scry ? ` data-img="https://api.scryfall.com/cards/${esc(o.scry)}?format=image&amp;version=normal"` : ''}>${offerHtml(o)}</li>`).join('')}</ul>
+        <p class="muted" style="margin:.3rem 0">${list.length} i lager hos ${esc((r.shops || ['Alara']).join(', '))}. Hämtat från butikernas sidor, sparas i 6 timmar.${r.partial ? ' Alara svarade inte just nu.' : ''}</p>`
+        : `<p class="muted">Inget i lager hos ${esc((r.shops || ['Alara']).join(', '))} just nu.</p>`;
     });
     // alla set där kortet getts ut, nyaste först, med länk till setet
     toggle($('#setsGo', box), $('#setsBox', box), async () => {
@@ -1645,6 +1653,9 @@ document.addEventListener('click', e => {
 }, true);
 
 // --- Köpa ---
+// Lager i svenska butiker (Alara, Manatorsk, Dragon's Lair, Mythic Market) – heter alara av historiska skäl
+const offerTxt = o => [o.set, o.condition, o.foil ? 'foil' : '', o.lang].filter(Boolean).join(' · ');
+const offerHtml = o => `<a href="${esc(o.url)}" target="_blank" rel="noopener"><span class="price">${o.from ? '<span class="muted small">från </span>' : ''}${kr(o.price)}</span></a> <b class="shop">${esc(o.shop || 'Alara')}</b> <span class="muted">${esc(offerTxt(o))}</span>`;
 async function alaraFor(name, fresh) {
   if (!fresh && S.alara[name]) return S.alara[name];
   const r = await api('/api/alara?name=' + encodeURIComponent(name) + (fresh ? '&fresh=1' : ''));
@@ -1693,17 +1704,17 @@ function tabBuy(deck, tab) {
   const buyList = miss.filter(m => m.toBuy > 0), ordList = miss.filter(m => m.ordered > 0);
   let wantsAll = false;
   try { wantsAll = localStorage.getItem('lv-wants-all') === '1'; } catch {}
-  const pickOffer = r => r && r.offers.find(o => !o.foil) || r?.offers[0];
-  // Alara räknas bara som köpställe om priset är rimligt jämfört med billigaste versionen på Cardmarket.
-  // Svenska butiker ligger ca 30 % över; är Alara mycket dyrare (t.ex. bara en dyr specialversion i lager) går kortet till Cardmarket-listan.
+  const pickOffer = bestOffer;
+  // En svensk butik räknas bara som köpställe om priset är rimligt jämfört med billigaste versionen på Cardmarket.
+  // Svenska butiker ligger ca 30 % över; är butiken mycket dyrare (t.ex. bara en dyr specialversion i lager) går kortet till Cardmarket-listan.
   const cmKr = n => S.cards[n]?.eur != null ? sek(S.cards[n].eur) : null;
   const tooDear = (n, o) => { const cm = cmKr(n); return !!o && cm != null && o.price > cm * 1.5 + 20; };
   const alaraOffer = n => { const o = pickOffer(S.alara[n]); return o && !tooDear(n, o) ? o : null; };
   let alaraTotal = 0, alaraCount = 0, dearCount = 0;
-  const rest = [];
+  const rest = [], perShop = {};
   for (const m of buyList) {
     const o = alaraOffer(m.name);
-    if (o) { alaraTotal += o.price * m.toBuy; alaraCount += m.toBuy; } else { rest.push(m); if (pickOffer(S.alara[m.name])) dearCount += m.toBuy; }
+    if (o) { alaraTotal += o.price * m.toBuy; alaraCount += m.toBuy; const p = perShop[o.shop || 'Alara'] ||= { n: 0, kr: 0 }; p.n += m.toBuy; p.kr += o.price * m.toBuy; } else { rest.push(m); if (pickOffer(S.alara[m.name])) dearCount += m.toBuy; }
   }
   const checked = miss.filter(m => S.alara[m.name]).length;
   const wants = (checked && !wantsAll ? rest : buyList).map(m => `${m.toBuy} ${m.name}`).join('\n');
@@ -1721,20 +1732,20 @@ function tabBuy(deck, tab) {
     <div class="grid cols-2">
       <div class="card">
         <div class="row"><h2 style="margin:0">Det här saknar du (${miss.reduce((a, m) => a + m.missing, 0)} kort)</h2><span class="spacer"></span>
-          <button class="btn primary" id="runAlara">${checked ? 'Kolla Alara igen' : 'Kolla lagret hos Alara'}</button></div>
+          <button class="btn primary" id="runAlara" title="Alara, Manatorsk, Dragon's Lair och Mythic Market">${checked ? 'Kolla butikerna igen' : 'Kolla lagret i butikerna'}</button></div>
         <div class="progress" id="prog" hidden style="margin:.6rem 0"><div style="width:0"></div></div>
-        <div class="row small" style="margin:.6rem 0"><button class="btn small" id="selAlara" ${checked ? '' : 'disabled'}>Markera allt som finns hos Alara</button>
+        <div class="row small" style="margin:.6rem 0"><button class="btn small" id="selAlara" ${checked ? '' : 'disabled'}>Markera allt som finns i butik</button>
           <button class="btn small" id="ordSel" ${sel.size ? '' : 'disabled'}>📦 ${sel.size || ''} valda som beställda…</button>
           <button class="btn small primary" id="gotSel" ${sel.size ? '' : 'disabled'}>Markera ${sel.size || ''} valda som köpta</button>
           ${S.v3 ? `<button class="btn small" id="wishSel" ${sel.size ? '' : 'disabled'}>♡ Valda till önskelistan</button>` : ''}
           <span class="muted">Köpta kort läggs i samlingen.</span></div>
         <div class="table-scroll"><table class="buy-table">
-          <thead><tr><th><input type="checkbox" id="selAll" title="Markera alla"></th><th>Kort</th><th class="num">Antal</th><th>Alara Games</th>${S.cloud ? '<th>Kompisar</th>' : ''}<th>Andra butiker</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="selAll" title="Markera alla"></th><th>Kort</th><th class="num">Antal</th><th title="Alara, Manatorsk, Dragon's Lair och Mythic Market">Svenska butiker</th>${S.cloud ? '<th>Kompisar</th>' : ''}<th>Andra butiker</th><th></th></tr></thead>
           <tbody>${miss.map(m => {
             const r = S.alara[m.name], o = pickOffer(r), info = S.cards[m.name], dear = tooDear(m.name, o);
             const cell = !r ? '<span class="muted small">ej kollat</span>'
-              : o ? `<div class="offer"><a href="${esc(o.url)}" target="_blank" rel="noopener"><span class="price">${kr(o.price)}</span></a> <span class="muted">${esc(o.condition)}</span>${dear ? `<div class="small warn" title="Alara har bara dyrare versioner i lager">Dyrt – billigaste versionen ca ${kr(cmKr(m.name))} på Cardmarket</div>` : ''}
-                  ${r.offers.length > 1 ? `<details class="small"><summary class="muted">${r.offers.length - 1} till</summary>${r.offers.slice(1).map(x => `<div><a href="${esc(x.url)}" target="_blank" rel="noopener">${kr(x.price)}</a> ${esc(x.condition)} – <span class="muted">${esc(x.title)}</span></div>`).join('')}</details>` : ''}</div>`
+              : o ? `<div class="offer">${offerHtml(o)}${dear ? `<div class="small warn" title="Butikerna har bara dyrare versioner i lager">Dyrt – billigaste versionen ca ${kr(cmKr(m.name))} på Cardmarket</div>` : ''}
+                  ${r.offers.length > 1 ? `<details class="small"><summary class="muted">${r.offers.length - 1} till</summary>${r.offers.filter(x => x !== o).map(x => `<div>${offerHtml(x)}</div>`).join('')}</details>` : ''}</div>`
               : '<span class="pill warn">ej i lager</span>';
             const fr = offers[m.name.toLowerCase()] || [], od = ordOf(deck, m.name);
             return `<tr data-name="${esc(m.name)}" class="${m.toBuy ? '' : 'ordered'}"><td class="b-chk"><input type="checkbox" data-sel ${sel.has(m.name) ? 'checked' : ''} aria-label="Välj ${esc(m.name)}"></td><td class="b-name"><span data-img="${esc(info?.image || '')}">${esc(m.name)}</span><div class="muted small">ca ${krE(info?.eur)}${inBuilt[m.name] ? ` · du har kortet i ${esc(inBuilt[m.name])}` : ''}</div>
@@ -1745,9 +1756,10 @@ function tabBuy(deck, tab) {
       </div>
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Sammanställning</h2>
-          ${checked ? `<p>Hos <b>Alara</b>: ${alaraCount} kort för <b>${kr(alaraTotal)}</b> (billigaste ej-foil i lager, exkl. frakt).</p>
-            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.missing, 0)}</b> kort${dearCount ? `, varav ${dearCount} som Alara har men mycket dyrare än billigaste versionen` : ''}.</p>`
-            : '<p class="muted">Tryck på "Kolla lagret hos Alara" för priser i kronor. Det tar ungefär en sekund per kort.</p>'}
+          ${checked ? `<p>I svenska butiker: ${alaraCount} kort för <b>${kr(alaraTotal)}</b> (billigaste ej-foil i lager, exkl. frakt).</p>
+            ${Object.keys(perShop).length ? `<ul class="small shop-sum">${Object.entries(perShop).sort((a, b) => b[1].n - a[1].n).map(([s, p]) => `<li><b>${esc(s)}</b>: ${p.n} kort, ${kr(p.kr)}</li>`).join('')}</ul>` : ''}
+            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.missing, 0)}</b> kort${dearCount ? `, varav ${dearCount} som butikerna har men mycket dyrare än billigaste versionen` : ''}.</p>`
+            : '<p class="muted">Tryck på "Kolla lagret i butikerna" för priser i kronor från Alara, Manatorsk, Dragon\'s Lair och Mythic Market. Det tar ungefär en sekund per kort.</p>'}
           ${checked < miss.length && checked ? `<p class="small warn">${miss.length - checked} kort är inte kollade än.</p>` : ''}
           ${ordList.length ? `<p class="small">📦 ${ordList.reduce((a, m) => a + m.ordered, 0)} kort är beställda och räknas inte med ovan.</p>` : ''}
         </div>
@@ -1764,10 +1776,10 @@ function tabBuy(deck, tab) {
             <ul class="small" style="margin:.2rem 0;padding-left:1.1rem">${plan.picks.map(x => `<li>${esc(x.name)} <span class="muted">${kr(x.price)}</span></li>`).join('')}</ul>
             ${plan.noPrice ? `<p class="small warn">${plan.noPrice} kort saknar pris.</p>` : ''}
             ${plan.picks.length ? '<button class="btn small" id="bgSel">Markera dessa</button>' : ''}` : ''}
-          <p class="muted small">Befälhavaren och det leken har för lite av kommer först. Alarapriset används om det finns, annars ${priceWhat()}.</p></div>
+          <p class="muted small">Befälhavaren och det leken har för lite av kommer först. Priset i svensk butik används om det finns, annars ${priceWhat()}.</p></div>
         <div class="card"><h2>Önskelista för Cardmarket</h2>
-          ${checked ? `<div class="seg" id="wantsSeg" style="margin-bottom:.4rem"><button data-w="0" class="${wantsAll ? '' : 'on'}">Utan Alara-korten</button><button data-w="1" class="${wantsAll ? 'on' : ''}">Alla kort</button></div>` : ''}
-          <p class="small muted">${checked && !wantsAll ? 'Korten som Alara inte har i lager, eller bara har i en mycket dyrare version.' : 'Alla kort du behöver köpa'}${ordList.length ? ', utom de som redan är beställda' : ''}. ${checked && !wantsAll ? 'Välj "Alla kort" om du vill jämföra priserna på Cardmarket.' : ''}</p>
+          ${checked ? `<div class="seg" id="wantsSeg" style="margin-bottom:.4rem"><button data-w="0" class="${wantsAll ? '' : 'on'}">Utan butikskorten</button><button data-w="1" class="${wantsAll ? 'on' : ''}">Alla kort</button></div>` : ''}
+          <p class="small muted">${checked && !wantsAll ? 'Korten som ingen av de svenska butikerna har i lager, eller bara har i en mycket dyrare version.' : 'Alla kort du behöver köpa'}${ordList.length ? ', utom de som redan är beställda' : ''}. ${checked && !wantsAll ? 'Välj "Alla kort" om du vill jämföra priserna på Cardmarket.' : ''}</p>
           <textarea id="wants" readonly style="min-height:160px">${esc(wants)}</textarea>
           <div class="row"><button class="btn small" id="copyWants">Kopiera</button><a class="btn small" href="https://www.cardmarket.com/en/Magic/Wants" target="_blank" rel="noopener">Öppna Cardmarket Wants</a></div>
           <ol class="steps small">
@@ -2125,7 +2137,7 @@ function viewSettings() {
       <p class="small muted">Priserna kommer från Cardmarket via Scryfall och gäller billigaste versionen, eller den version du angett i samlingen, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr).
         <b>Svensk butik</b> lägger på 30 %, ungefär vad Alara tar mer för samma version. <b>Cardmarket</b> visar vad korten kostar där, utan frakt. Priserna hämtas om var tredje dag.
         Prislarmen syns i klockan. ${S.v7 ? `Kort du äger jämförs med värdet för en vecka sedan och måste ha stigit minst ${ALARM_MIN_KR} kr. ` : ''}Önskekort jämförs med det högsta priset sedan du senast markerade larmet som läst.
-        Alara-priser hämtas från butikens öppna sidor, cachas i 6 timmar och visar bara varianter som finns i lager.</p>
+        Lager och priser från Alara, Manatorsk, Dragon's Lair och Mythic Market hämtas från butikernas öppna sidor, sparas i 6 timmar och visar bara det som finns i lager.</p>
       <div class="seg" id="priceSeg" role="group" aria-label="Prisnivå">${[['butik', 'Svensk butik'], ['cm', 'Cardmarket']].map(([k, l]) => `<button data-price-set="${k}" class="${S.priceLevel === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <label class="chk">Prislarm när ett kort ändras minst
         <select id="alarmSel">${[[0, 'Av'], [15, '15 %'], [25, '25 %'], [50, '50 %']].map(([v, l]) => `<option value="${v}" ${alarmPct() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -3262,7 +3274,8 @@ function viewAnalysis(sel) {
 }
 
 // ---------- önskelista med bevakning ----------
-const bestOffer = r => r && (r.offers.find(o => !o.foil) || r.offers[0]);
+// billigaste engelska ej-foil, annars billigaste engelska, annars billigaste
+const bestOffer = r => r && (r.offers.find(o => !o.foil && !o.lang) || r.offers.find(o => !o.lang) || r.offers[0]);
 async function saveWish(w) {
   const row = await api('/api/wishlist', { method: 'PUT', body: w });
   const i = S.wishlist.findIndex(x => x.name === row.name);
@@ -3276,7 +3289,7 @@ async function addToWishlist(name, qty = 1, quiet) {
   await saveWish({ name, qty: Math.max(ex?.qty || 0, qty) });
   if (!quiet) toast(`♥ ${name} på önskelistan`);
 }
-// Kollar Alara för kort som inte kollats på ett dygn. Larmar när ett kort kommit in i lager eller
+// Kollar de svenska butikerna för kort som inte kollats på ett dygn. Larmar när ett kort kommit in i lager eller
 // när priset gått ner till maxpriset.
 async function checkWishlist(force) {
   if (!S.v3 || checkWishlist.busy) return;
@@ -3309,15 +3322,15 @@ function viewWishlist() {
   const list = S.wishlist.slice().sort((a, b) => (b.alert - a.alert) || a.name.localeCompare(b.name));
   const alerts = list.filter(w => w.alert).length, drops = Object.fromEntries(wishDrops().map(d => [d.name, d]));
   $('#app').innerHTML = `<div id="wl"><div class="row"><h1>Önskelista</h1><span class="spacer"></span>
-      ${alerts ? `<button class="btn small" id="wSeen">Markera ${alerts} nyheter som sedda</button>` : ''}<button class="btn small" id="wCheck" ${checkWishlist.busy ? 'disabled' : ''}>${checkWishlist.busy ? 'Kollar…' : '↻ Kolla Alara nu'}</button></div>
+      ${alerts ? `<button class="btn small" id="wSeen">Markera ${alerts} nyheter som sedda</button>` : ''}<button class="btn small" id="wCheck" ${checkWishlist.busy ? 'disabled' : ''}>${checkWishlist.busy ? 'Kollar…' : '↻ Kolla butikerna nu'}</button></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card">
         <div class="row" style="margin-bottom:.6rem"><div class="add-bar" id="wAdd"></div></div>
-        ${list.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th class="num" title="Larma när priset hos Alara är högst så här mycket">Maxpris</th><th>Alara</th><th>Kollad</th><th></th></tr></thead><tbody>
+        ${list.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th class="num" title="Larma när priset i en svensk butik är högst så här mycket">Maxpris</th><th>Svensk butik</th><th>Kollad</th><th></th></tr></thead><tbody>
         ${list.map(w => `<tr data-name="${esc(w.name)}" class="${w.alert ? 'alert' : ''}"><td>${w.alert ? '<span class="badge">Nytt</span> ' : ''}<span data-img="${esc(S.cards[w.name]?.image || scryImg(w.name))}">${esc(w.name)}</span><div class="muted small">ca ${krE(S.cards[w.name]?.eur)}${drops[w.name] ? ` <span class="pill good" title="Var ${krE(drops[w.name].from)}">↓ ${Math.round((1 - drops[w.name].to / drops[w.name].from) * 100)} %</span>` : ''}</div></td>
           <td class="num"><input type="number" min="1" max="99" value="${w.qty}" style="width:4rem" data-wq></td>
           <td class="num"><input type="number" min="0" step="1" value="${w.max_price ?? ''}" placeholder="kr" style="width:5.5rem" data-wp></td>
-          <td>${w.in_stock == null ? '<span class="muted small">ej kollat</span>' : w.in_stock ? `<a href="${esc(bestOffer(S.alara[w.name])?.url || `https://www.alaragames.se/search?q=${encodeURIComponent(w.name)}`)}" target="_blank" rel="noopener"><b>${kr(w.last_price)}</b></a>${w.max_price != null && w.last_price <= w.max_price ? ' <span class="pill good">under maxpris</span>' : ''}` : '<span class="pill warn">ej i lager</span>'}</td>
+          <td>${w.in_stock == null ? '<span class="muted small">ej kollat</span>' : w.in_stock ? `<a href="${esc(bestOffer(S.alara[w.name])?.url || `https://www.alaragames.se/search?q=${encodeURIComponent(w.name)}`)}" target="_blank" rel="noopener"><b>${kr(w.last_price)}</b></a>${bestOffer(S.alara[w.name])?.shop ? ` <span class="muted small">${esc(bestOffer(S.alara[w.name]).shop)}</span>` : ''}${w.max_price != null && w.last_price <= w.max_price ? ' <span class="pill good">under maxpris</span>' : ''}` : '<span class="pill warn">ej i lager</span>'}</td>
           <td class="small muted">${w.checked_at ? new Date(w.checked_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</td>
           <td class="num"><button class="btn small" data-wgot title="Köpt – lägg i samlingen och ta bort från listan">Köpt ✓</button> <button class="icon-btn" data-wdel title="Ta bort">✕</button></td></tr>`).join('')}</tbody></table></div>`
         : '<p class="muted">Önskelistan är tom. Lägg till kort här, från ett korts ruta eller från Köpa-fliken i en lek.</p>'}
@@ -3327,7 +3340,7 @@ function viewWishlist() {
           <p class="small muted">Alla kort du saknar i leken hamnar på listan.</p>
           <div class="row"><select id="wDeck" style="flex:1">${S.decks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select><button class="btn small" id="wDeckGo" ${S.decks.length ? '' : 'disabled'}>Lägg till</button></div></div>
         <div class="card"><h2>Så fungerar bevakningen</h2>
-          <p class="small">När du öppnar appen kollas Alaras lager för kort som inte kollats det senaste dygnet. Kommer ett kort in i lager, eller sjunker priset till ditt maxpris, markeras det med <span class="badge">Nytt</span> och syns i menyn.</p>
+          <p class="small">När du öppnar appen kollas lagret hos Alara, Manatorsk, Dragon's Lair och Mythic Market för kort som inte kollats det senaste dygnet. Kommer ett kort in i lager, eller sjunker priset till ditt maxpris, markeras det med <span class="badge">Nytt</span> och syns i menyn.</p>
           <p class="small muted">Utan maxpris larmar appen när kortet kommer in i lager.</p></div>
       </div></div></div>`;
   addCardUI($('#wAdd'), async name => { await ensureCards([name]).catch(() => {}); await addToWishlist(name); render(); }, 'Lägg till kort på önskelistan…');
@@ -3692,7 +3705,7 @@ function markBookingsSeen() {
 function notifications() {
   const out = [], seen = seenAt();
   for (const w of S.wishlist.filter(x => x.alert))
-    out.push({ at: Date.parse(w.checked_at) || 0, href: '#/onskelista', isNew: true, text: `${w.name} finns i lager hos Alara`, sub: w.last_price != null ? `${kr(w.last_price)}${w.max_price != null ? ` · ditt maxpris ${kr(w.max_price)}` : ''}` : 'Önskelista' });
+    out.push({ at: Date.parse(w.checked_at) || 0, href: '#/onskelista', isNew: true, text: `${w.name} finns i lager i en svensk butik`, sub: w.last_price != null ? `${kr(w.last_price)}${w.max_price != null ? ` · ditt maxpris ${kr(w.max_price)}` : ''}` : 'Önskelista' });
   for (const b of S.bookings || []) {
     const at = Date.parse(b.updated) || 0;
     if (!b.mine && b.status === 'requested') out.push({ at, href: '#/utforska/bokningar', isNew: true, text: `${b.other} vill boka ${b.qty} × ${b.name}`, sub: b.note ? `”${b.note}”` : 'Svara under Bokningar' });

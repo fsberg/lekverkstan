@@ -264,7 +264,7 @@ function titleMatches(title, name) {
   for (const cand of [n, front]) {
     if (t.startsWith(cand)) {
       const rest = t.slice(cand.length).trimStart();
-      if (rest === '' || rest.startsWith('[') || rest.startsWith('(') || rest.startsWith('//')) {
+      if (rest === '' || rest.startsWith('[') || rest.startsWith('(') || rest.startsWith('//') || rest.startsWith('- ')) {
         return !/\bart card\b|\btoken\b|\bcheck(list)? card\b|\bsubstitute card\b/i.test(t.slice(cand.length));
       }
     }
@@ -272,8 +272,40 @@ function titleMatches(title, name) {
   return false;
 }
 
+// Andra Shopify-butiker: butikens snabbsökning (en fråga per butik), bara varor i lager
+const SHOPS = [
+  { shop: 'Manatorsk', base: 'https://manatorsk.com' },
+  { shop: "Dragon's Lair", base: 'https://dragonslair.se' },
+  { shop: 'Mythic Market', base: 'https://mythicmarket.se' },
+];
+async function shopSuggest(s, name) {
+  const url = `${s.base}/search/suggest.json?q=${encodeURIComponent(name.split(' // ')[0])}&resources[type]=product&resources[limit]=10` +
+    '&resources[options][unavailable_products]=hide&resources[options][fields]=title';
+  try {
+    const { body: j, status } = await alaraQ(() => getJson(url));
+    if (status !== 200) return [];
+    const out = [];
+    for (const p of j?.resources?.results?.products || []) {
+      const t = decodeEntities(String(p.title || ''));
+      if (!p.available || !/single|singel/i.test(p.type || '') || !titleMatches(t, name)) continue;
+      const tags = p.tags || [];
+      const tag = k => (tags.find(x => x.startsWith(k + '_')) || '').slice(k.length + 1);
+      const dl = t.match(/\(([\w-]+)\) - ([A-Z0-9]{2,6})$/);
+      const lang = tag('Lang');
+      out.push({
+        shop: s.shop, title: t, condition: '', from: Number(p.price_min) < Number(p.price_max),
+        foil: /foil/i.test(t) || tag('Foil') === 'Foil', price: Number(p.price_min), url: `${s.base}/products/${p.handle}`,
+        set: tag('Set') || (dl ? dl[2] : '') || (t.match(/\[([^\]]+)\]/) || [])[1] || (t.match(/ - ([^()]+)$/) || [])[1] || '',
+        ...(lang && lang !== 'English' ? { lang } : {}),
+        ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/.test(p.handle) ? { scry: p.handle.slice(0, 36) } : {}),
+      });
+    }
+    return out;
+  } catch { return []; }
+}
+
 async function alaraLookup(name, fresh) {
-  const key = name.toLowerCase();
+  const key = 'v2|' + name.toLowerCase();
   const hit = alaraCache[key];
   if (!fresh && hit && Date.now() - hit.at < ALARA_TTL) return { ...hit.result, cached: true };
 
@@ -294,7 +326,8 @@ async function alaraLookup(name, fresh) {
     for (const v of p.variants || []) {
       if (!v.available) continue;
       offers.push({
-        title: p.title,
+        shop: 'Alara', set: (decodeEntities(p.title).match(/\[([^\]]+)\]/) || [])[1] || '',
+        title: decodeEntities(p.title),
         condition: v.title,
         foil: /foil/i.test(v.title) || /foil/i.test(p.title),
         price: v.price / 100,
@@ -304,7 +337,10 @@ async function alaraLookup(name, fresh) {
     if (offers.length >= 6) break;
   }
   offers.sort((a, b) => a.price - b.price);
-  const result = { name, offers: offers.slice(0, 6), searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}` };
+  const others = [];
+  for (const s of SHOPS) others.push(...await shopSuggest(s, name));
+  const all = [...offers.slice(0, 8), ...others].sort((a, b) => a.price - b.price).slice(0, 24);
+  const result = { name, offers: all, searchUrl: `${ALARA}/search?q=${encodeURIComponent(name)}`, shops: ['Alara', ...SHOPS.map(s => s.shop)] };
   alaraCache[key] = { at: Date.now(), result };
   save('alaracache.json', alaraCache);
   return result;
