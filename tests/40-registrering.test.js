@@ -8,21 +8,23 @@ const src = fs.readFileSync(path.join(DOCS, 'backend.js'), 'utf8')
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); };
-async function boot({ info = { open: false, full: false }, cfg = {}, url = 'https://manakeep.se/', signUp, signIn } = {}) {
+async function boot({ info = { open: false, full: false }, cfg = {}, url = 'https://manakeep.se/', signUp, signIn, session, store = {} } = {}) {
   const calls = [];
   const dom = new JSDOM('<!doctype html><body><header class="top"><nav></nav></header></body>', { url, runScripts: 'dangerously' });
   const w = dom.window, d = w.document;
   w.errors = []; w.addEventListener('error', e => w.errors.push(e.message));
   w.LV_CONFIG = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_KEY: 'k', ...cfg };
   const auth = {
-    onAuthStateChange() {}, getSession: async () => ({ data: { session: null } }),
+    onAuthStateChange() {}, getSession: async () => ({ data: { session: session ? { user: session } : null } }), getUser: async () => ({ data: { user: session } }),
     signUp: async a => { calls.push(['signUp', a]); return signUp ? signUp(a) : { data: { session: null } }; },
     signInWithPassword: async a => { calls.push(['signIn', a]); return signIn ? signIn(a) : { error: { message: 'Invalid login credentials' } }; },
     signInWithOAuth: async a => { calls.push(['oauth', a]); return {}; },
     resetPasswordForEmail: async (e, o) => { calls.push(['reset', o]); return {}; },
   };
   w.FAKE_SB = { createClient: () => ({ auth, rpc: async n => { calls.push(['rpc', n]); return info === null ? { error: { message: 'missing' } } : { data: info }; } }) };
+  for (const [k, v] of Object.entries(store)) w.localStorage.setItem(k, v);
   w.eval(src);
+  if (session) { await w.LV_READY; return { w, d }; }
   for (let i = 0; i < 40 && !d.querySelector('.auth form'); i++) await sleep(25);
   return { w, d, calls, f: d.querySelector('.auth form'), msg: () => d.querySelector('.auth .msg').textContent };
 }
@@ -80,5 +82,13 @@ const submit = async (f, w) => { f.dispatchEvent(new w.Event('submit', { cancela
   t.f.querySelector("[name=email]").value = 'a@b.se'; t.f.querySelector("[name=pw]").value = '12345678'; await submit(t.f, t.w);
   ok(/Bekräfta din e-post/.test(t.msg()), 'obekräftad e-post förklaras');
   ok(!t.w.errors.length, 'inga fel ' + t.w.errors.join('; '));
+  // annat konto på samma enhet: förra kontots livräknare och offlinekopia rensas, inställningar finns kvar
+  const store = { 'lv-user': 'u1', 'lv-life': '{"players":["Stefan","Jonte"]}', 'lv-state': '{}', 'lv-quiz': '1', 'lv-theme': 'dark', 'lv-lang': 'en', 'lv-cards': '{}' };
+  t = await boot({ session: { id: 'u2', email: 'ny@x.se' }, store });
+  const ls = t.w.localStorage;
+  ok(!ls.getItem('lv-life') && !ls.getItem('lv-state') && !ls.getItem('lv-quiz') && ls.getItem('lv-user') === 'u2', 'förra kontots data rensas');
+  ok(ls.getItem('lv-theme') === 'dark' && ls.getItem('lv-lang') === 'en' && ls.getItem('lv-cards') === '{}', 'enhetens inställningar finns kvar');
+  t = await boot({ session: { id: 'u1', email: 'a@x.se' }, store });
+  ok(t.w.localStorage.getItem('lv-life'), 'samma konto behåller livräknaren');
   process.exit(fails ? 1 : 0);
 })();

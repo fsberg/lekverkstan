@@ -268,6 +268,16 @@
     let ok = data.session?.user || null;
     if (ok) { const g = await sb.auth.getUser(); if (g.error && g.error.status && g.error.status < 500) { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); ok = null; } else if (g.data?.user) ok = g.data.user; }
     user = ok || await authScreen();
+    // Ett annat konto på samma enhet: rensa det som hör till förra kontot (livräknare, offlinekopia, sett-markeringar m.m.)
+    // men behåll enhetens inställningar (tema, språk, ljud, kortcache).
+    try {
+      const prev = localStorage.getItem('lv-user');
+      if (prev && prev !== user.id) {
+        const KEEP = /^lv-(user|theme|lang|sound|help|cards|cards-day|rate|rules|sets|sm-url|scan-auto|view|sort|group|binder|price|alarm|pending-group)$/;
+        Object.keys(localStorage).filter(k => k.startsWith('lv-') && !KEEP.test(k)).forEach(k => localStorage.removeItem(k));
+      }
+      localStorage.setItem('lv-user', user.id);
+    } catch {}
     // grupplänk som följde med via Discord/Google: gå med i gruppen nu när man är inloggad
     try { const pg = localStorage.getItem('lv-pending-group'); if (pg) { localStorage.removeItem('lv-pending-group'); if (/^[A-Z0-9-]{4,20}$/.test(pg)) location.hash = '#/gruppkod/' + pg; } } catch {}
     // utloggningsknapp i menyn
