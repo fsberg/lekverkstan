@@ -24,7 +24,7 @@
   if (S.cloud && S.v13 && !S.offline && typeof loadTours === 'function') loadTours().then(updateBell);
   if (S.cloud && S.v4 && !S.offline) loadBookings().then(() => location.hash.startsWith('#/utforska') && render());
   if (S.cloud && S.v7 && !S.offline) loadEvents().then(updateBell);
-  if (S.cloud && !S.offline && !S.profile?.name) setTimeout(askName, 600);
+  // namnet frågas efter i Kom igång-listan på startsidan
   if (!S.v3) $$('[data-nav=onskelista]').forEach(a => a.remove());
   updateWishBadge();
   const names = new Set([...S.decks.flatMap(d => d.cards.map(c => c.name)), ...Object.keys(S.collection), ...S.wishlist.map(w => w.name)]);

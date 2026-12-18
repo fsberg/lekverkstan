@@ -998,3 +998,13 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .grp-manage > summary::after { content: "▾"; float: right; opacity: .6; }
 .grp-manage[open] > summary::after { content: "▴"; }
 .grp-manage[open] > summary { margin-bottom: .5rem; }
+
+/* kom igång-listan på startsidan */
+.onboard { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.ob-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.ob-steps li { display: flex; gap: .7rem; align-items: flex-start; }
+.ob-steps .ob-ic { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; background: var(--surface-2); color: var(--muted); }
+.ob-steps li.done .ob-ic { background: var(--good); color: #fff; }
+.ob-steps li.done b { color: var(--muted); font-weight: 500; text-decoration: line-through; }
+.ob-steps li.next .ob-ic { background: var(--accent); color: var(--accent-text, #fff); }
+.ob-steps li > div { flex: 1; min-width: 0; }

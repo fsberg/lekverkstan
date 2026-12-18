@@ -653,6 +653,41 @@ document.addEventListener('click', e => {
   toast(m.title, 4000);
 }, true);
 
+// ---------- kom igång: en checklista för nya användare på startsidan ----------
+const onboardSteps = () => [
+  ...(S.cloud ? [{ k: 'name', done: !!S.profile?.name, t: 'Vad heter du?', d: 'Namnet syns för kompisarna i spelgruppen, i livräknaren och i bytesbörsen.' }] : []),
+  { k: 'deck', done: S.decks.length > 0, t: 'Lägg till din första lek', d: 'Skapa en tom lek, eller klistra in en lista eller länk från Moxfield, Archidekt eller MTG Arena.' },
+  { k: 'coll', done: Object.keys(S.collection || {}).length > 0, t: 'Lägg in korten du äger', d: 'Skanna med kameran eller klistra in en lista. Då ser du vad du saknar i varje lek.' },
+  ...(S.cloud && S.v11 ? [{ k: 'group', done: (S.groups || []).length > 0, t: 'Spela med kompisarna', d: 'Skapa en spelgrupp och skicka länken, eller gå med med en kod du fått.' }] : []),
+];
+const onboardDone = () => { try { if (localStorage.getItem('lv-onboard') === 'done') return true; } catch {} return onboardSteps().every(x => x.done); };
+function onboardHtml() {
+  if (S.cloud && S.v11 && !S.groups && !onboardHtml.gl) { onboardHtml.gl = true; loadGroups().then(() => { if (['', '#', '#/'].includes(location.hash)) render(); }).catch(() => {}); }
+  if (onboardDone()) return '';
+  const steps = onboardSteps(), n = steps.filter(x => x.done).length;
+  const act = { name: `<div class="row"><input type="text" id="obName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1"><button class="btn primary small" id="obNameOk">Spara</button></div>`,
+    deck: '<button class="btn primary small" data-ob="deck">+ Ny lek</button>',
+    coll: '<a class="btn small" href="#/samling">📷 Till samlingen</a>',
+    group: '<a class="btn small" href="#/matcher/grupp">👥 Spelgrupper</a>' };
+  const next = steps.find(x => !x.done);
+  return `<div class="card onboard" style="margin-top:1rem">
+    <div class="row"><h2 style="margin:0">Kom igång</h2><span class="muted small">${n} av ${steps.length} klart</span><span class="spacer"></span><button class="btn small" id="obHide" title="Dölj checklistan">Dölj</button></div>
+    <div class="ownbar" style="margin:.5rem 0 .8rem"><div style="width:${n / steps.length * 100}%"></div></div>
+    <ol class="ob-steps">${steps.map((x, i) => `<li class="${x.done ? 'done' : x === next ? 'next' : ''}"><span class="ob-ic">${x.done ? '✓' : i + 1}</span><div><b>${x.t}</b>
+      ${x === next ? `<p class="small muted" style="margin:.2rem 0 .5rem">${x.d}</p>${act[x.k]}` : ''}</div></li>`).join('')}</ol></div>`;
+}
+function bindOnboard() {
+  if ($('#obHide')) $('#obHide').onclick = () => { try { localStorage.setItem('lv-onboard', 'done'); } catch {} render(); };
+  $$('[data-ob="deck"]').forEach(b => b.onclick = () => $('#newDeck')?.click());
+  if ($('#obNameOk')) {
+    $('#obName').onkeydown = e => { if (e.key === 'Enter') $('#obNameOk').click(); };
+    $('#obNameOk').onclick = async () => {
+      const name = $('#obName').value.trim(); if (!name) return toast('Skriv ett namn');
+      try { await api('/api/profile', { method: 'PUT', body: { name } }); S.profile.name = name; updateProfBtn(); toast('Namnet är sparat'); render(); }
+      catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
+    };
+  }
+}
 function viewDecks() {
   setNav('lekar');
   const app = $('#app');
@@ -678,9 +713,10 @@ function viewDecks() {
       <label class="small">Sortera <select id="deckSort"><option value="updated">Senast ändrad</option><option value="owned">Mest komplett</option><option value="name">Namn</option></select></label>
       <a class="btn" href="#/bygg">Bygg från samlingen</a>
       <button class="btn primary" id="newDeck">+ Ny lek</button></div>
-    ${S.cloud && !S.profile.name ? '<div class="next small" style="margin-top:.8rem"><span>Du har inget namn än. Det behövs för att andra ska se vem du är.</span><a class="btn small" href="#/installningar">Sätt ditt namn</a></div>' : ''}
-    ${S.decks.length ? `<div class="deck-grid">${tiles}</div>` : `<div class="card empty" style="margin-top:1rem"><p>Inga lekar än. Skapa en ny, eller klistra in en lista från Moxfield/Archidekt.</p>
-      <div class="row" style="justify-content:center"><a class="btn" href="#/samling">1. Lägg in dina kort</a><a class="btn" href="#/bygg">2. Bygg från samlingen</a></div></div>`}`;
+    ${onboardHtml()}
+    ${S.cloud && !S.profile.name && onboardDone() ? '<div class="next small" style="margin-top:.8rem"><span>Du har inget namn än. Det behövs för att andra ska se vem du är.</span><a class="btn small" href="#/profil">Sätt ditt namn</a></div>' : ''}
+    ${S.decks.length ? `<div class="deck-grid">${tiles}</div>` : onboardDone() ? `<div class="card empty" style="margin-top:1rem"><p>Inga lekar än. Tryck på <b>+ Ny lek</b> och klistra gärna in en lista från Moxfield eller Archidekt.</p></div>` : ''}`;
+  bindOnboard();
   $('#deckSort').value = sortBy;
   $('#deckSort').onchange = e => { try { localStorage.setItem('lv-sort', e.target.value); } catch {} render(); };
   $('#newDeck').onclick = () => openModal(`
@@ -2140,7 +2176,7 @@ function profileHead() {
         <a href="#/samling"><b>${cards.toLocaleString('sv-SE')}</b><span>kort</span></a>
         <a href="#/matcher"><b>${rec.n}</b><span>matcher</span></a>
         <a href="#/matcher/analys"><b>${rec.n ? rec.pct + ' %' : '–'}</b><span>vinster</span></a>
-        <a href="#/matcher/analys"><b>${badges}/${BADGES.length}</b><span>märken</span></a>
+        <a href="#/profil" data-jump="prof-badges"><b>${badges}/${BADGES.length}</b><span>märken</span></a>
       </div>
       ${S.cloud ? `<details class="prof-name" ${name ? '' : 'open'}><summary class="small">${name ? 'Byt namn' : 'Sätt ditt namn'}</summary>
         <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren.</p>
@@ -2148,8 +2184,11 @@ function profileHead() {
       <div class="prof-links" style="margin-top:.6rem">
         ${S.cloud && S.v11 ? `<a class="btn small" href="#/matcher/grupp">👥 Spelgrupper${groups ? ` (${groups})` : ''}</a>` : ''}
         <a class="btn small" href="#/onskelista">♥ Önskelista</a>
-        <a class="btn small" href="#/matcher/analys">📊 Statistik och märken</a>
-      </div></div>`;
+        <a class="btn small" href="#/matcher/analys">📊 Statistik</a>
+      </div></div>
+    ${(() => { try { const x = myBadgeStats(), mine = new Set(BADGES.filter(b => b.ok(x)).map(b => b.id));
+      return `<details class="card" id="prof-badges"><summary><b>🏅 Märken</b> <span class="muted small">${mine.size} av ${BADGES.length}</span></summary>
+        <div class="badges" style="margin-top:.6rem">${BADGES.map(b => `<div class="badge-tile ${mine.has(b.id) ? 'got' : ''}" title="${esc(b.desc)}"><span class="badge-ic">${b.icon}</span><b>${esc(b.name)}</b><span class="muted small">${esc(b.desc)}</span></div>`).join('')}</div></details>`; } catch { return ''; } })()}`;
 }
 function viewSettings() {
   setNav('profil');
@@ -2213,6 +2252,7 @@ function viewSettings() {
   };
   if ($('#pushBox')) renderPush($('#pushBox'));
   if ($('#delMe')) $('#delMe').onclick = deleteMe;
+  $$('[data-jump]').forEach(a => a.onclick = e => { e.preventDefault(); const t = document.getElementById(a.dataset.jump); if (t) { t.open = true; t.scrollIntoView?.({ behavior: 'smooth' }); } });
   if ($('#signOut')) $('#signOut').onclick = () => window.LV_SIGNOUT ? window.LV_SIGNOUT() : location.reload();
   if ($('#saveName')) $('#saveName').onclick = async () => {
     const name = $('#dispName').value.trim();
@@ -2296,7 +2336,7 @@ async function renderGroups() {
     // andras saker kan ha blivit synliga eller försvunnit
     S.publicDecks = null; S.trades = null; S.events = null; S.groups = null; S.wants = null;
     try { const st = await api('/api/state'); S.users = st.users; } catch {}
-    renderGroups();
+    if (/^#\/matcher\/grupp/.test(location.hash)) render(); else renderGroups();
   };
   const run = async (f, msg) => { try { await f(); await after(msg); } catch (e) { toast(e.message, 4500); } };
   $('#gJoinGo').onclick = () => { const code = $('#gJoin').value.trim(); if (code) run(() => api('/api/groups/join', { method: 'POST', body: { code } }), 'Du är med i spelgruppen'); };
@@ -4528,6 +4568,16 @@ function tabEvents(el) {
 // Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('matcher');
+  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/matcher\/(grupp|topplista|spelkvall)/.test(location.hash)) render(); }).catch(() => { S.groups = []; render(); }); return; }
+  if (S.v11 && !S.groups.length) {
+    $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}
+      <div class="card" style="margin-top:1rem"><h2>Spela med kompisarna</h2>
+        <p>I en spelgrupp ser ni varandras publika lekar och kort till byte, planerar spelkvällar, delar livräknaren och tävlar i topplistan.</p>
+        <p class="small muted">Inget av ditt syns för någon annan förrän du är med i en spelgrupp.</p></div>
+      <div class="card grp-manage"><div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></div>`;
+    renderGroups();
+    return;
+  }
   $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
     <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en spelgrupp med. Bjud in någon genom att skicka spelgruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
     <div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
