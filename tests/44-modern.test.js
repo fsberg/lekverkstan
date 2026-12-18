@@ -46,7 +46,7 @@ const META = { updated: '2026-12-14', source: 'MTGTop8', period: 'senaste två m
   $('[data-fmt="modern"]').click();
   await waitFor(() => $('[data-arch]'));
   ok($$('[data-arch]')[0]?.dataset.arch === 'Burn', 'sorterat efter vad man har: Burn först');
-  ok(/har 47 av 60/.test($('[data-arch="Burn"]').textContent), 'Burn: 4 Bolt + 2 Guide + 1 Fable + 40 Mountain = 47 av 60 (Fable hittas på framsidan)');
+  ok(/har 7 av 20 kort/.test($('[data-arch="Burn"]').textContent), 'Burn: 4 Bolt + 2 Guide + 1 Fable = 7 av 20 kort utan basländer (Fable hittas på framsidan)');
   const ml = w.metaList(META.archetypes[0]);
   ok(ml.reduce((s, r) => s + r[1], 0) === 60 && !ml.some(r => r[0] === 'Skewer the Critics' && r[1] > 0), 'typlistan blir exakt 60 kort');
   $('[data-ms="meta"]').click(); await sleep(20);

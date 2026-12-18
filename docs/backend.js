@@ -262,7 +262,13 @@
   window.LV_READY = (async () => {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
     sb = createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-    sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') newPasswordScreen(); });
+    sb.auth.onAuthStateChange((ev, ses) => {
+      if (ev === 'PASSWORD_RECOVERY') newPasswordScreen();
+      // realtime (delad livräknare, turnering) måste få den nya token, annars nekas återanslutningen när den gamla gått ut
+      if (ses?.access_token && (ev === 'TOKEN_REFRESHED' || ev === 'SIGNED_IN')) { try { sb.realtime.setAuth(ses.access_token); } catch {} }
+    });
+    // en flik som legat i bakgrunden hinner inte alltid förnya token: kolla när den syns igen
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sb.auth.getSession().catch(() => {}); });
     const { data } = await sb.auth.getSession();
     // den sparade sessionen kan vara ogiltig (utgången eller borttagen) – kolla mot servern
     let ok = data.session?.user || null;

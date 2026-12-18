@@ -4128,15 +4128,15 @@ function metaList(a, key = 'main', size = 60) {
 }
 // hur mycket av en lista man har lediga (basländer räknas som att man har dem)
 function metaFit(list, idx = colIndex()) {
-  let have = 0, total = 0, eur = 0, priced = true, haveNB = 0;
+  let have = 0, total = 0, eur = 0, priced = true, haveNB = 0, totalNB = 0;
   const rows = list.map(([name, q]) => {
     const key = idx[faceKey(name)], basic = BASICS.has(name);
     const h = basic ? q : Math.min(q, key ? free(key) : 0), need = q - h, c = S.cards[key || name];
     if (need) { if (c?.eur != null) eur += c.eur * need; else priced = false; }
-    have += h; total += q; if (!basic) haveNB += h;
+    have += h; total += q; if (!basic) { haveNB += h; totalNB += q; }
     return { name: key || name, q, have: h, need, owned: key ? owned(key) : 0 };
   });
-  return { rows, have, total, need: total - have, eur, priced, haveNB };
+  return { rows, have, total, need: total - have, eur, priced, haveNB, totalNB };
 }
 const cropOf = n => (S.cards[n]?.image || '').replace('/normal/', '/art_crop/');
 // lekens ansikte: det mest spelade kortet som inte är ett land
@@ -4171,8 +4171,8 @@ function viewBuildModern(st) {
     const inList = new Set(cur.main.map(r => faceKey(r[0]))), flex = cur.a.main.filter(([n, , f]) => !inList.has(faceKey(n)) && f >= .25);
     const f = cur.fit;
     plan = `<div class="card bd-step bd-plan" id="bdPlan">
-      ${cropOf(metaFace(cur.a)) ? `<div class="bd-banner" style="background-image:url('${esc(cropOf(metaFace(cur.a))).replace(/'/g, '%27')}')"><span>${esc(cur.a.name)}</span></div>` : ''}
-      <h2><span class="step">2</span> ${esc(cur.a.name)}</h2>
+      ${cropOf(metaFace(cur.a)) ? `<div class="bd-banner" style="background-image:url('${esc(cropOf(metaFace(cur.a))).replace(/'/g, '%27')}')"><span class="notranslate">${esc(cur.a.name)}</span></div>` : ''}
+      <h2><span class="step">2</span> <span class="notranslate">${esc(cur.a.name)}</span></h2>
       <div class="stats s3"><div class="stat"><b>${f.have} / ${f.total}</b><span>från samlingen</span></div><div class="stat"><b>${f.need}</b><span>att skaffa${price(f) ? ' · ' + price(f) : ''}</span></div><div class="stat"><b>${cur.a.share} %</b><span>av metan</span></div></div>
       <p class="small muted">En typisk lista, sammanställd av ${cur.a.lists} lekar från turneringar de ${esc(m.period)}. <a href="${esc(cur.a.url)}" target="_blank" rel="noopener">Se listorna på MTGTop8</a></p>
       <details class="bd-cards" ${st.openCards !== false ? 'open' : ''}><summary><b>Huvudleken</b> <span class="muted small">60 kort</span></summary>${byType(f.rows)}</details>
@@ -4185,8 +4185,8 @@ function viewBuildModern(st) {
   $('#app').innerHTML = `${head}
     <div class="card bd-step"><div class="row"><h2 style="margin:0"><span class="step">1</span> Välj lek ur metan</h2><span class="spacer"></span>
       <div class="seg small" id="mtSort"><button data-ms="have" class="${st.mSort !== 'meta' ? 'on' : ''}">Mest jag har</button><button data-ms="meta" class="${st.mSort === 'meta' ? 'on' : ''}">Mest spelad</button></div></div>
-      <p class="small muted">De vanligaste Modern-lekarna på turneringar de ${esc(m.period)}, enligt MTGTop8 (uppdaterat ${esc(m.updated)}). Kort i ihopbyggda lekar räknas inte som lediga.</p>
-      <div class="bd-cmds">${(st.mAll || sorted.length <= 8 ? sorted : sorted.slice(0, 8).concat(cur && sorted.indexOf(cur) >= 8 ? [cur] : [])).map(x => `<button class="bd-cmd ${st.arch === x.a.name ? 'on' : ''}" data-arch="${esc(x.a.name)}">${cropOf(metaFace(x.a)) ? `<span class="bd-art" style="background-image:url('${esc(cropOf(metaFace(x.a))).replace(/'/g, '%27')}')"></span>` : ''}<span class="bd-txt"><b>${esc(x.a.name)}</b><span class="small muted">har ${x.fit.have} av 60${price(x.fit) ? ' · ' + price(x.fit) : ''}</span><span class="small muted">${x.a.share} % av metan · ${GROUP_SV[x.a.group] || ''}</span></span></button>`).join('')}</div>
+      <p class="small muted">De vanligaste Modern-lekarna på turneringar de ${esc(m.period)}, enligt MTGTop8 (uppdaterat ${esc(m.updated)}). Basländer räknas inte, och inte heller kort i ihopbyggda lekar.</p>
+      <div class="bd-cmds">${(st.mAll || sorted.length <= 8 ? sorted : sorted.slice(0, 8).concat(cur && sorted.indexOf(cur) >= 8 ? [cur] : [])).map(x => `<button class="bd-cmd ${st.arch === x.a.name ? 'on' : ''}" data-arch="${esc(x.a.name)}">${cropOf(metaFace(x.a)) ? `<span class="bd-art" style="background-image:url('${esc(cropOf(metaFace(x.a))).replace(/'/g, '%27')}')"></span>` : ''}<span class="bd-txt"><b class="notranslate">${esc(x.a.name)}</b><span class="small muted">har ${x.fit.haveNB} av ${x.fit.totalNB} kort${price(x.fit) ? ' · ' + price(x.fit) : ''}</span><span class="small muted">${x.a.share} % av metan · ${GROUP_SV[x.a.group] || ''}</span></span></button>`).join('')}</div>
       ${!st.mAll && sorted.length > 8 ? `<p style="margin:.6rem 0 0"><button class="btn small" id="mtAll">Visa alla ${sorted.length} lekar</button></p>` : ''}
     </div>
     ${plan}`;
@@ -4240,8 +4240,8 @@ async function drawMetaPlan(deck, box) {
   const odd = Object.keys(mine).filter(k => !inMeta.has(k) && !BASICS.has(deck.cards.find(c => faceKey(c.name) === k)?.name)).map(k => deck.cards.find(c => faceKey(c.name) === k).name);
   const idx = colIndex(), fracOf = n => cur.a.main.find(r => faceKey(r[0]) === faceKey(n))?.[2] || 0;
   box.innerHTML = `<h2>Jämför med metan</h2>
-    <p class="small">${cur.s >= .3 ? 'Liknar mest' : 'Liknar ingen vanlig lek särskilt mycket. Närmast är'} <b>${esc(cur.a.name)}</b>: ${Math.round(cur.s * 100)} % av korten är desamma. Den är ${cur.a.share} % av metan.</p>
-    <label class="small">Jämför med <select id="mtPick">${ranked.slice(0, 12).map(x => `<option value="${esc(x.a.name)}" ${x === cur ? 'selected' : ''}>${esc(x.a.name)} (${Math.round(x.s * 100)} %)</option>`).join('')}</select></label>
+    <p class="small">${cur.s >= .3 ? 'Liknar mest' : 'Liknar ingen vanlig lek särskilt mycket. Närmast är'} <b class="notranslate">${esc(cur.a.name)}</b>: ${Math.round(cur.s * 100)} % av korten är desamma. Den är ${cur.a.share} % av metan.</p>
+    <label class="small">Jämför med <select id="mtPick">${ranked.slice(0, 12).map(x => `<option class="notranslate" value="${esc(x.a.name)}" ${x === cur ? 'selected' : ''}>${esc(x.a.name)} (${Math.round(x.s * 100)} %)</option>`).join('')}</select></label>
     ${want.length ? `<h3>Spelas i metan men inte hos dig</h3><table class="small"><tbody>${want.map((r, i) => { const k = idx[faceKey(r.n)], fr = k ? free(k, deck) : 0; return `<tr${i >= 10 && !drawMetaPlan.all ? ' hidden' : ''}><td><span data-img="${esc(S.cards[k || r.n]?.image || scryImg(r.n))}">${esc(r.n)}</span><div class="muted">${r.q} st i ${Math.round(fracOf(r.n) * 100)} % av listorna${r.have ? `, du har ${r.have}` : ''}</div></td><td class="num">${fr ? '<span class="pill good">har</span>' : S.cards[r.n]?.eur != null ? krE(S.cards[r.n].eur * (r.q - r.have)) : ''}</td><td class="num">${fr ? `<button class="btn small" data-gadd="${esc(k)}">+ Lägg till</button>` : ''}</td></tr>`; }).join('')}</tbody></table>${want.length > 10 && !drawMetaPlan.all ? `<button class="btn small" id="mtMore">Visa alla ${want.length}</button>` : ''}` : '<p class="good small">Du har alla kort som listorna brukar spela.</p>'}
     ${odd.length ? `<h3>Ovanliga val</h3><p class="small muted nohelp">Kort i din lek som ingen av listorna för ${esc(cur.a.name)} spelar: ${odd.map(esc).join(', ')}.</p>` : ''}
     <p class="small muted nohelp">Från MTGTop8, turneringar de ${esc(m.period)} (uppdaterat ${esc(m.updated)}). <a href="${esc(cur.a.url)}" target="_blank" rel="noopener">Se listorna</a></p>`;
