@@ -64,9 +64,9 @@ Deno.serve(async req => {
   else {
     const { data: mates, error } = await userDb.rpc('lv_mates');
     if (error) return json({ error: error.message }, 500);
-    const set = new Set((mates || []).map((x: unknown) => typeof x === 'string' ? x : Object.values(x as object)[0] as string));
+    const set = new Set<string>((mates || []).map((x: unknown) => typeof x === 'string' ? x : Object.values(x as object)[0] as string));
     set.delete(me);
-    to = kind.group ? [...set] : (Array.isArray(body.to) ? body.to : []).map(String).filter(id => set.has(id));
+    to = kind.group ? [...set] : (Array.isArray(body.to) ? body.to as unknown[] : []).map(x => String(x)).filter(id => set.has(id));
   }
   to = [...new Set(to)].slice(0, 50);
   if (!to.length) return json({ sent: 0 });
