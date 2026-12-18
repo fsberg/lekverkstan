@@ -7,7 +7,7 @@ window.LV_CONFIG = {
   // Inloggning med andra konton, t.ex. ['discord', 'google'] – måste också vara påslagna i Supabase.
   AUTH_PROVIDERS: [],
   // Cloudflare Turnstile (robotkontroll): den PUBLIKA site key. Tom = ingen robotkontroll.
-  TURNSTILE_SITEKEY: '',
+  TURNSTILE_SITEKEY: '0x4AAAAAAG17SZSHYS4MI-Ey',
   // Länk för frivilliga bidrag (t.ex. https://ko-fi.com/namn). Tom = ingen stöd-knapp visas.
   DONATE_URL: '',
   SUPABASE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1yY3pzZ2xycmRidnBzaXlqdWJnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5NDM2MTAsImV4cCI6MjEwODUxOTYxMH0.3pWfShKGqGmPdc3Z1IeOyBoKrkp7TNAQeI03d1IIwpE',
