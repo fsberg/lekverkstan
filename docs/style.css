@@ -816,7 +816,25 @@ tr.clickable:hover td { background: var(--surface-2); }
 @media (max-width: 720px) {
   .top .hdr-search { margin-left: auto; order: 1; }
   .top .hdr-search + .bell { margin-left: 0; }
+  .top .prof-btn { margin-left: 0; order: 1; }
 }
+/* profilknappen i sidhuvudet och profilsidan */
+.prof-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.prof-btn .av { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; font-size: .95rem; }
+.prof-btn .av.ini { background: var(--accent); color: var(--accent-text, #fff); font-weight: 700; font-size: .85rem; }
+.prof-btn.on .av { outline: 2px solid var(--accent); outline-offset: 2px; }
+.top nav .nav-prof { display: none; }
+@media (max-width: 720px) { .top nav .nav-prof { display: block; } }
+.prof-head { display: flex; gap: 1rem; align-items: center; }
+.prof-head .av-big { flex: none; width: 3.6rem; height: 3.6rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-text, #fff); font-size: 1.6rem; font-weight: 700; }
+.prof-head .who { min-width: 0; flex: 1; }
+.prof-head .who b { font-size: 1.2rem; display: block; overflow-wrap: anywhere; }
+.prof-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .5rem; margin: 1rem 0 .4rem; }
+.prof-stats a, .prof-stats div { display: block; padding: .55rem .4rem; border-radius: 8px; background: var(--surface-2); text-align: center; color: var(--text); text-decoration: none; }
+.prof-stats b { display: block; font-size: 1.15rem; }
+.prof-stats span { font-size: .78rem; color: var(--muted); }
+.prof-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.settings .sect { margin: 1.2rem 0 0; font-size: 1rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 @media (max-width: 560px) {
   .clist .pr, .clist .pr.own { width: 3rem; min-width: 3rem; }
 }

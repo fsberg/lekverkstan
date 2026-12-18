@@ -341,7 +341,7 @@ function viewLife(code) {
     const names = () => {
       const n = +$('#lN').value;
       $('#lNames').innerHTML = users ? `${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}</select></p>`).join('')}
-        ${S.profile.name ? '' : '<p class="small" style="color:var(--bad)">Skriv ditt namn under <a href="#/installningar">Inställningar</a> först.</p>'}
+        ${S.profile.name ? '' : '<p class="small" style="color:var(--bad)">Skriv ditt namn under <a href="#/profil">Profil</a> först.</p>'}
         <p class="muted small">Bara de som har ett konto med namn i Manakeep går att välja. Matchen loggas hos alla, och var och en väljer sin lek i spelloggen efteråt.</p>`
         : Array.from({ length: n }, (_, i) => `<p><input type="text" data-pn="${i}" maxlength="20" placeholder="Spelare ${i + 1}" value="${esc(last.names[i] || '')}" style="width:100%"></p>`).join('');
     };
@@ -354,7 +354,7 @@ function viewLife(code) {
       if (users) {
         uids = $$('[data-pu]').map(x => x.value);
         if (uids.some(x => !x)) return toast('Välj alla spelare');
-        if (uids.includes(S.profile.id) && !S.profile.name) return toast('Skriv ditt namn under Inställningar först');
+        if (uids.includes(S.profile.id) && !S.profile.name) return toast('Skriv ditt namn under Profil först');
         if (new Set(uids).size !== uids.length) return toast('Samma spelare är vald två gånger');
         nm = uids.map(id => (id === S.profile.id ? S.profile.name : S.users.find(u => u.id === id)?.name || 'Okänd').slice(0, 20));
       } else nm = $$('[data-pn]').map((i, k) => i.value.trim() || `Spelare ${k + 1}`);

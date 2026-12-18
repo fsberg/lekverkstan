@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <script>try { const t = localStorage.getItem('lv-theme'); if (/^(light|dark|plains|island|swamp|mountain|forest|azorius|dimir|rakdos|gruul|selesnya|orzhov|izzet|golgari|boros|simic)$/.test(t || '')) document.documentElement.dataset.theme = t; } catch {}</script>
-<script src="i18n.js?v=20261218i"></script>
-<link rel="stylesheet" href="style.css?v=20261218i">
+<script src="i18n.js?v=20261218j"></script>
+<link rel="stylesheet" href="style.css?v=20261218j">
 </head>
 <body>
 <header class="top">
@@ -20,15 +20,16 @@
   <nav id="mainNav">
     <a href="#/" data-nav="lekar">Lekar</a>
     <a href="#/samling" data-nav="samling">Samling</a>
-    <a href="#/set" data-nav="set">Set</a>
     <a href="#/onskelista" data-nav="onskelista">Önskelista</a>
-    <a href="#/utforska" data-nav="utforska">Utforska</a>
+    <a href="#/set" data-nav="set">Set</a>
     <a href="#/liv" data-nav="matcher">Spela</a>
+    <a href="#/utforska" data-nav="utforska">Utforska</a>
     <a href="#/regler" data-nav="regler">Regler</a>
-    <a href="#/installningar" data-nav="installningar">Inställningar</a>
+    <a href="#/profil" data-nav="profil" class="nav-prof">Profil och inställningar</a>
   </nav>
   <button class="bell hdr-search" id="searchBtn" aria-label="Sök kort" title="Sök kort (tryck /)">🔍</button>
   <button class="bell" id="bell" aria-label="Notiser" title="Notiser">🔔</button>
+  <a class="bell prof-btn" id="profBtn" href="#/profil" aria-label="Profil" title="Profil och inställningar"><span class="av">👤</span></a>
   <button class="menu-btn" id="menuBtn" aria-label="Meny" aria-expanded="false" aria-controls="mainNav"><span></span><span></span><span></span></button>
 </header>
 <main id="app"></main>
@@ -42,11 +43,11 @@
 <div id="preview" class="preview" hidden><img alt=""></div>
 <div id="modal" class="modal" hidden><div class="modal-box" role="dialog" aria-modal="true"></div></div>
 <div id="toast" class="toast" hidden></div>
-<script src="config.js?v=20261218i"></script>
-<script src="backend.js?v=20261218i"></script>
-<script src="app.js?v=20261218i"></script>
-<script src="life.js?v=20261218i"></script>
-<script src="tour.js?v=20261218i"></script>
-<script src="start.js?v=20261218i"></script>
+<script src="config.js?v=20261218j"></script>
+<script src="backend.js?v=20261218j"></script>
+<script src="app.js?v=20261218j"></script>
+<script src="life.js?v=20261218j"></script>
+<script src="tour.js?v=20261218j"></script>
+<script src="start.js?v=20261218j"></script>
 </body>
 </html>

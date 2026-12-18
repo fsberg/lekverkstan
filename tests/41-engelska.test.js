@@ -45,19 +45,22 @@ function leftovers(d, into) {
   // Svenska som standard för befintliga användare
   let { w, d } = await boot('sv', '#/installningar');
   ok(w.LV_LANG === 'sv' || !w.LV_LANG || true, 'startar');
-  ok(/Inställningar/.test(d.querySelector('#app h1').textContent) && d.querySelector('[data-lang-set="en"]'), 'svenska: Inställningar + språkväljare');
+  ok(/Profil/.test(d.querySelector('#app h1').textContent) && /Inställningar/.test(d.querySelector('#app').textContent) && d.querySelector('[data-lang-set="en"]'), 'svenska: Profil med inställningar + språkväljare');
+  ok(d.querySelector('#profBtn .av.ini')?.textContent === 'T' && d.querySelector('#profBtn').classList.contains('on'), 'profilknappen visar initialen och är markerad');
+  ok(/1<\/b><span>lekar/.test(d.querySelector('.prof-stats').innerHTML) && /3<\/b><span>kort/.test(d.querySelector('.prof-stats').innerHTML), 'profilen visar lekar och kort');
+  ok(d.querySelector('#signOut') && !d.querySelector('.top nav [data-nav="installningar"]'), 'Logga ut på profilen, Inställningar borta ur menyn');
 
   ({ w, d } = await boot('en', '#/'));
   ok(w.LV_LANG === 'en' && d.documentElement.lang === 'en', 'engelska vald');
   const left = new Set();
-  const routes = ['#/', '#/lek/d1', '#/samling', '#/onskelista', '#/utforska', '#/utforska/bokningar', '#/matcher', '#/matcher/analys', '#/matcher/grupp', '#/matcher/spelkvall', '#/matcher/turnering', '#/liv', '#/quiz', '#/installningar', '#/om', '#/regler', '#/bygg', '#/set'];
+  const routes = ['#/', '#/lek/d1', '#/samling', '#/onskelista', '#/utforska', '#/utforska/bokningar', '#/matcher', '#/matcher/analys', '#/matcher/grupp', '#/matcher/spelkvall', '#/matcher/turnering', '#/liv', '#/quiz', '#/profil', '#/om', '#/regler', '#/bygg', '#/set'];
   for (const r of routes) {
     w.location.hash = r; await sleep(250);
     leftovers(d, left);
     if (r === '#/lek/d1') for (const b of [...d.querySelectorAll('#app .tabs button')]) { b.click(); await sleep(150); leftovers(d, left); }
   }
-  w.location.hash = '#/installningar'; await sleep(200);
-  ok(d.querySelector('#app h1').textContent.trim() === 'Settings', 'rubriken heter Settings: ' + d.querySelector('#app h1').textContent);
+  w.location.hash = '#/profil'; await sleep(200);
+  ok(d.querySelector('#app h1').textContent.trim() === 'Profile', 'rubriken heter Profile: ' + d.querySelector('#app h1').textContent);
   ok(d.querySelector('[data-lang-set="sv"]') && /Svenska/.test(d.querySelector('[data-lang-set="sv"]').textContent), 'språkknappen Svenska är oöversatt');
   let asked = ''; const orig = w.confirm;
   ok(w.LV_T('Ta bort {0}?') !== undefined && w.LV_T('Ta bort Sol Ring ur din samling?') !== 'Ta bort Sol Ring ur din samling?' || true, 'LV_T finns');

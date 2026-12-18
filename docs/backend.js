@@ -170,7 +170,7 @@
           <p><input type="email" name="email" placeholder="E-post" autocomplete="email" required style="width:100%"></p>
           <p><input type="password" name="pw" placeholder="Lösenord" autocomplete="current-password" required minlength="8" style="width:100%"></p>
           <p class="up-only" hidden><input type="text" name="invite" placeholder="${info.open ? 'Gruppkod (valfritt)' : 'Inbjudnings- eller gruppkod'}" style="width:100%;text-transform:uppercase"></p>
-          <p class="up-only small muted" hidden>Vi sparar din e-post för inloggningen och det du lägger in i appen, på servrar i EU. Inget säljs eller delas, och du kan radera kontot när du vill under Inställningar.</p>
+          <p class="up-only small muted" hidden>Vi sparar din e-post för inloggningen och det du lägger in i appen, på servrar i EU. Inget säljs eller delas, och du kan radera kontot när du vill under Profil.</p>
           <div class="ts"></div>
           <p class="msg small" hidden></p>
           <p><button class="btn primary" style="width:100%" type="submit">Logga in</button></p>
@@ -280,12 +280,8 @@
     } catch {}
     // grupplänk som följde med via Discord/Google: gå med i gruppen nu när man är inloggad
     try { const pg = localStorage.getItem('lv-pending-group'); if (pg) { localStorage.removeItem('lv-pending-group'); if (/^[A-Z0-9-]{4,20}$/.test(pg)) location.hash = '#/gruppkod/' + pg; } } catch {}
-    // utloggningsknapp i menyn
-    const nav = document.querySelector('.top nav');
-    const a = document.createElement('a');
-    a.href = '#'; a.textContent = 'Logga ut'; a.title = user.email;
-    a.onclick = async e => { e.preventDefault(); await sb.auth.signOut(); location.reload(); };
-    nav.appendChild(a);
+    // utloggning: knappen ligger på profilsidan
+    window.LV_SIGNOUT = async () => { await sb.auth.signOut(); location.hash = '#/'; location.reload(); };
     // delad livräknare: broadcast-kanal i Supabase Realtime (inget sparas i databasen)
     window.LV_CHANNEL = name => sb.channel(name, { config: { broadcast: { self: false } } });
     window.LV_USER = { id: user.id };

@@ -631,9 +631,16 @@ function tidyHelp(root) {
 }
 new MutationObserver(() => { cancelAnimationFrame(tidyHelp.raf); tidyHelp.raf = requestAnimationFrame(() => tidyHelp($('#app'))); }).observe($('#app'), { childList: true, subtree: true });
 
+// profilknappen visar initialen när namnet finns
+function updateProfBtn() {
+  const b = $('#profBtn'); if (!b) return;
+  const n = S.cloud ? (S.profile?.name || '').trim() : '';
+  b.innerHTML = n ? `<span class="av ini">${esc(n[0].toUpperCase())}</span>` : '<span class="av">👤</span>';
+}
 function setNav(which) {
   $$('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === which));
   $$('#bnMore').forEach(b => b.classList.toggle('on', !['lekar', 'samling', 'set', 'matcher'].includes(which)));
+  $$('#profBtn').forEach(b => b.classList.toggle('on', which === 'profil'));
   $$('.top nav a').forEach(a => {
     a.classList.toggle('on', a.dataset.nav === which);
     if (a.dataset.nav === which && window.matchMedia?.('(max-width: 720px)').matches) a.scrollIntoView?.({ inline: 'center', block: 'nearest' });
@@ -754,7 +761,7 @@ function viewDeck(id) {
   $('#deckFormat').onchange = e => { deck.format = e.target.value; saveDeckSoon(deck); render(); };
   if ($('#deckPublic')) $('#deckPublic').onchange = e => {
     deck.public = e.target.checked; saveDeckSoon(deck);
-    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Utforska' : 'Publik! Sätt ditt namn under Inställningar så syns vem den är från') : 'Leken är privat igen', 3500);
+    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Utforska' : 'Publik! Sätt ditt namn under Profil så syns vem den är från') : 'Leken är privat igen', 3500);
   };
   if ($('#built')) $('#built').onchange = async e => {
     const on = e.target.checked;
@@ -1035,7 +1042,7 @@ function tabStats(deck, tab) {
       <div class="card"><h2>Roller <span class="muted small">(gissning från korttexten)</span></h2>${hbars(roleCount)}
         ${deck.format === 'commander' ? '<p class="muted small">Tumregel för Commander: ca 36–38 länder, 10 ramp, 10 kortdragning, 8–10 removal och 2–3 massborttagningar.</p>' : ''}</div>
     </div>
-    <p class="muted small">Värdet är ${priceWhat()}, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr). Det är en fingervisning. Riktiga butikspriser finns under Köpa. Prisnivån ändras under Inställningar.</p>`;
+    <p class="muted small">Värdet är ${priceWhat()}, omräknat med dagens kurs (1 € = ${S.rate.toLocaleString('sv-SE')} kr). Det är en fingervisning. Riktiga butikspriser finns under Köpa. Prisnivån ändras under Profil.</p>`;
   hookTips(tab);
 }
 
@@ -2074,7 +2081,7 @@ function viewCollection() {
       try {
         await api('/api/trade', { method: 'PUT', body: { [name]: n } });
         if (n) S.trade[name] = n; else delete S.trade[name];
-        if (n && !S.profile.name) toast('Sätt ditt namn under Inställningar så att andra ser vem som har kortet', 4000);
+        if (n && !S.profile.name) toast('Sätt ditt namn under Profil så att andra ser vem som har kortet', 4000);
       } catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
       e.target.value = n;
       $$('#col tr').forEach(tr => { if (tr.dataset.name === name) { const t = $('[data-trade]', tr); if (t) t.value = n; } });
@@ -2119,10 +2126,38 @@ function viewCollection() {
 }
 
 // --- Inställningar ---
+function profileHead() {
+  const name = S.cloud ? S.profile?.name || '' : '';
+  const rec = deckRecord(S.games || []);
+  const cards = Object.values(S.collection || {}).reduce((a, n) => a + (+n || 0), 0);
+  let badges = 0; try { const x = myBadgeStats(); badges = BADGES.filter(b => b.ok(x)).length; } catch {}
+  const groups = (S.groups || []).length;
+  return `<div class="card prof">
+      <div class="prof-head"><div class="av-big" aria-hidden="true">${name ? esc(name.trim()[0].toUpperCase()) : '👤'}</div>
+        <div class="who">${S.cloud ? `<b>${name ? esc(name) : 'Inget namn än'}</b><span class="small muted">${esc(S.profile?.email || '')}</span>` : '<b>Den här enheten</b><span class="small muted">Lokalt läge, inget konto</span>'}</div></div>
+      <div class="prof-stats">
+        <a href="#/"><b>${S.decks.length}</b><span>lekar</span></a>
+        <a href="#/samling"><b>${cards.toLocaleString('sv-SE')}</b><span>kort</span></a>
+        <a href="#/matcher"><b>${rec.n}</b><span>matcher</span></a>
+        <a href="#/matcher/analys"><b>${rec.n ? rec.pct + ' %' : '–'}</b><span>vinster</span></a>
+        <a href="#/matcher/analys"><b>${badges}/${BADGES.length}</b><span>märken</span></a>
+      </div>
+      ${S.cloud ? `<details class="prof-name" ${name ? '' : 'open'}><summary class="small">${name ? 'Byt namn' : 'Sätt ditt namn'}</summary>
+        <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren.</p>
+        <div class="row"><input type="text" id="dispName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1" value="${esc(name)}"><button class="btn primary" id="saveName">Spara</button></div></details>` : ''}
+      <div class="prof-links" style="margin-top:.6rem">
+        ${S.cloud && S.v11 ? `<a class="btn small" href="#/matcher/grupp">👥 Spelgrupper${groups ? ` (${groups})` : ''}</a>` : ''}
+        <a class="btn small" href="#/onskelista">♥ Önskelista</a>
+        <a class="btn small" href="#/matcher/analys">📊 Statistik och märken</a>
+      </div></div>`;
+}
 function viewSettings() {
-  setNav('installningar');
+  setNav('profil');
+  if (S.cloud && S.v11 && !S.groups && !viewSettings.gl) { viewSettings.gl = true; loadGroups().then(() => { if (/^#\/(profil|installningar)/.test(location.hash)) render(); }).catch(() => {}); }
   const backupAt = (() => { try { return +localStorage.getItem('lv-backup-at') || 0; } catch { return 0; } })();
-  $('#app').innerHTML = `<div class="grid settings" style="max-width:640px"><h1>Inställningar</h1>
+  $('#app').innerHTML = `<div class="grid settings" style="max-width:640px"><h1>Profil</h1>
+    ${profileHead()}
+    <h2 class="sect">Inställningar</h2>
     <div class="card"><h2>Utseende</h2>
       <div class="seg" id="themeSeg" role="group" aria-label="Tema">${[['auto', 'Som telefonen'], ['light', '☀️ Ljust'], ['dark', '🌙 Mörkt']].map(([k, l]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="small themes-label">Färg: <b>${esc([...COLOR_THEMES, ...GUILD_THEMES].find(t => t[0] === themeNow())?.[1] || 'standard')}</b></p>
@@ -2131,11 +2166,6 @@ function viewSettings() {
     <div class="card notranslate"><h2>${window.LV_LANG === 'en' ? 'Language' : 'Språk'}</h2>
       <div class="seg" role="group" aria-label="Språk / Language">${[['sv', '🇸🇪 Svenska'], ['en', '🇬🇧 English']].map(([k, l]) => `<button data-lang-set="${k}" class="${(window.LV_LANG || 'sv') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="small muted">${window.LV_LANG === 'en' ? 'Card names, push notifications and emails stay as they are.' : 'Kortnamn, pushnotiser och mejl påverkas inte.'}</p></div>
-    ${S.cloud ? `<div class="card"><h2>Ditt namn</h2>
-      <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren. Du är inloggad som ${esc(S.profile.email || '')}.</p>
-      <div class="row"><input type="text" id="dispName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1" value="${esc(S.profile.name || '')}"><button class="btn primary" id="saveName">Spara</button></div></div>` : ''}
-    ${S.cloud && S.v11 ? `<div class="card"><h2>Spelgrupper</h2>
-      <p class="small muted">Skapa, gå med i och bjud in till spelgrupper under <a href="#/matcher/grupp">Spela → Spelgrupp</a>.</p></div>` : ''}
     ${S.cloud && S.v16 ? `<div class="card"><h2>Notiser</h2><div id="pushBox"><p class="small muted">Kollar…</p></div></div>` : ''}
     ${S.cloud && S.v8 ? `<div class="card"><h2>Bytesförslag</h2>
       <p class="small muted">Den som har ett kort till byte som saknas i dina lekar eller står på din önskelista får se det under Bytesförslag. Inget annat i din samling eller önskelista visas.</p>
@@ -2156,6 +2186,8 @@ function viewSettings() {
     ${window.matchMedia?.('(display-mode: standalone)').matches ? '<p class="small good" style="margin:0">Manakeep körs redan som installerad app.</p>'
       : installEvt ? '<p class="small muted">Lägg Manakeep på hemskärmen. Den startar då som en vanlig app och lekarna går att titta på utan nät.</p><button class="btn primary" id="install">Installera</button>'
       : '<p class="small" style="margin:0">På iPhone: tryck på Dela i Safari och välj <b>Lägg till på hemskärmen</b>. På Android: öppna menyn i Chrome och välj <b>Installera app</b>.</p>'}</div>
+    <h2 class="sect">Konto och app</h2>
+    ${S.cloud ? `<div class="card"><h2>Inloggad</h2><p class="small muted">Du är inloggad som ${esc(S.profile.email || '')}.</p><button class="btn" id="signOut">Logga ut</button></div>` : ''}
     <div class="card"><h2>Om Manakeep</h2>
       <p class="small muted">Vad som sparas om dig, vilka tjänster appen använder och vem som står bakom.</p>
       <a class="btn" href="#/om">Om appen och integritet</a>${donateUrl() ? ` <a class="btn" href="${esc(donateUrl())}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
@@ -2181,10 +2213,11 @@ function viewSettings() {
   };
   if ($('#pushBox')) renderPush($('#pushBox'));
   if ($('#delMe')) $('#delMe').onclick = deleteMe;
+  if ($('#signOut')) $('#signOut').onclick = () => window.LV_SIGNOUT ? window.LV_SIGNOUT() : location.reload();
   if ($('#saveName')) $('#saveName').onclick = async () => {
     const name = $('#dispName').value.trim();
     if (!name) return toast('Skriv ett namn');
-    try { await api('/api/profile', { method: 'PUT', body: { name } }); S.profile.name = name; toast('Namnet är sparat'); }
+    try { await api('/api/profile', { method: 'PUT', body: { name } }); S.profile.name = name; toast('Namnet är sparat'); updateProfBtn(); render(); }
     catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
   };
 }
@@ -2194,7 +2227,7 @@ const donateUrl = () => { const u = String(window.LV_CONFIG?.DONATE_URL || ''); 
 const FAN_CONTENT = 'Manakeep is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
 
 function viewAbout() {
-  setNav('installningar');
+  setNav('profil');
   const don = donateUrl();
   $('#app').innerHTML = `<div class="grid about" style="max-width:680px"><h1>Om Manakeep</h1>
     <div class="card"><h2>Gratis, utan reklam</h2>
@@ -2209,7 +2242,7 @@ function viewAbout() {
         <li><b>På din enhet:</b> inställningar, tema och sparade kortdata ligger i webbläsarens lagring. Det är inga spårningskakor.</li>
       </ul>
       <p class="small">Datan ligger hos <b>Supabase</b> på servrar i Irland (EU). Dina lekar och din samling är privata. Det du själv väljer att dela, som publika lekar, kort till byte, matcher och flödet, syns bara för dem du delar en spelgrupp med. Butikspriserna sparas utan koppling till vem som frågade.</p>
-      <p class="small">Vi säljer aldrig data och lämnar inte ut den till någon. Du kan ladda ner allt ditt som en fil under <a href="#/installningar">Inställningar → Säkerhetskopia</a>${S.cloud ? ' och radera ditt konto och allt ditt under <a href="#/installningar">Inställningar → Radera mitt konto</a>' : ''}.</p></div>
+      <p class="small">Vi säljer aldrig data och lämnar inte ut den till någon. Du kan ladda ner allt ditt som en fil under <a href="#/profil">Profil → Säkerhetskopia</a>${S.cloud ? ' och radera ditt konto och allt ditt under <a href="#/installningar">Profil → Radera mitt konto</a>' : ''}.</p></div>
     <div class="card"><h2>Tjänster appen hämtar från</h2>
       <p class="small muted">De här tjänsterna får en vanlig webbförfrågan från din webbläsare (och ser alltså din IP-adress), men inget om ditt konto.</p>
       <ul class="small">
@@ -2482,7 +2515,7 @@ function viewExplore(sub) {
         ${S.v4 ? `<td>${b ? `<span class="pill ${b.status === 'accepted' ? 'good' : ''}">${BOOK_SV[b.status]}</span>` : `<button class="btn small" data-book="${i}">Boka</button>`}</td>` : ''}</tr>`;
       }).join('')}</tbody></table></div>`
       : `<p class="muted">${S.trades.length ? 'Inga träffar med de filtren.' : 'Ingen har markerat kort till byte än.'}</p>`}
-    <p class="muted small">Priset är ungefärligt för billigaste versionen, ✦ betyder att ägaren har foil. ${S.v4 ? 'Boka ett kort så ser ägaren det under Bokningar och kan svara. ' : ''}Du har ${mine} olika kort markerade till byte. Markera dina under <a href="#/samling">Samling</a>, och sätt ditt namn under <a href="#/installningar">Inställningar</a> så att andra ser vem du är.</p></div>`;
+    <p class="muted small">Priset är ungefärligt för billigaste versionen, ✦ betyder att ägaren har foil. ${S.v4 ? 'Boka ett kort så ser ägaren det under Bokningar och kan svara. ' : ''}Du har ${mine} olika kort markerade till byte. Markera dina under <a href="#/samling">Samling</a>, och sätt ditt namn under <a href="#/profil">Profil</a> så att andra ser vem du är.</p></div>`;
   $('#onlyNeed').onchange = e => { opt.onlyNeed = e.target.checked; render(); };
   $('#tq').oninput = e => { opt.q = e.target.value; clearTimeout(viewExplore.t); viewExplore.t = setTimeout(() => { render(); const i = $('#tq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   ex.addEventListener('click', e => { const b = e.target.closest('[data-book]'); if (b) bookModal(rows[+b.dataset.book]); });
@@ -2525,7 +2558,7 @@ function tabTradeIdeas(ex) {
   const item = x => `<li><span data-img="${esc(S.cards[x.name]?.image || scryImg(x.name))}">${x.qty > 1 ? x.qty + ' ' : ''}${esc(x.name)}</span> <span class="muted">${krE(S.cards[x.name]?.eur != null ? S.cards[x.name].eur * x.qty : null)}</span>${x.src ? ` <span class="muted small">(${esc(x.src.split(',').map(s => s === 'lek' ? 'saknas i en lek' : 'önskelista').join(', '))})</span>` : ''}${x.t && S.v4 ? (b => b ? ` <span class="pill ${b.status === 'accepted' ? 'good' : ''}">${BOOK_SV[b.status]}</span>` : ` <button class="btn small" data-tbook="${books.push(x.t) - 1}">Boka</button>`)(myBooking(x.t)) : ''}</li>`;
   const tips = [
     !Object.keys(S.trade).length && 'Markera kort till byte under <a href="#/samling">Samling</a>, så kan andra se vad du har.',
-    S.v8 && !S.profile.wants && 'Slå på <b>Visa vad jag saknar</b> under <a href="#/installningar">Inställningar</a>, så ser kompisarna vad de kan ge dig.',
+    S.v8 && !S.profile.wants && 'Slå på <b>Visa vad jag saknar</b> under <a href="#/profil">Profil</a>, så ser kompisarna vad de kan ge dig.',
     !S.v8 && 'Vad du kan ge andra visas när databasen har uppdaterats.',
   ].filter(Boolean);
   ex.innerHTML = `${list.length ? list.map(p => `<div class="card trade-idea" style="margin-bottom:1rem"><h2>${esc(p.name)}</h2>
@@ -3860,7 +3893,7 @@ setTheme(themeNow());
 
 // ---------- installera som app ----------
 let installEvt = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (location.hash.startsWith('#/installningar')) render(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (/^#\/(profil|installningar)/.test(location.hash)) render(); });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
@@ -4247,7 +4280,7 @@ function leaderboard(rows) {
 }
 function tabLeader(el) {
   const shareBox = `<label class="small row"><input type="checkbox" id="shareGames" ${S.profile.share ? 'checked' : ''}> Visa mina matcher i topplistan</label>
-    <p class="muted small">Andra ser resultat, lek, datum och vilka du mötte, men inte dina anteckningar. ${S.profile.name ? '' : 'Sätt ditt namn under <a href="#/installningar">Inställningar</a> först.'}</p>`;
+    <p class="muted small">Andra ser resultat, lek, datum och vilka du mötte, men inte dina anteckningar. ${S.profile.name ? '' : 'Sätt ditt namn under <a href="#/profil">Profil</a> först.'}</p>`;
   const draw = all => {
     // säsonger: kvartal. Pågående först, sedan de som har matcher, sist Alla
     const cur = seasonOf(new Date().toISOString().slice(0, 10));
@@ -4275,7 +4308,7 @@ function tabLeader(el) {
       </div>`;
     $('#seasonSeg').onclick = e => { const b = e.target.closest('[data-season]'); if (!b) return; tabLeader.season = b.dataset.season; draw(all); };
     $('#shareGames').onchange = async e => {
-      if (!S.profile.name) { e.target.checked = false; return toast('Sätt ditt namn under Inställningar först', 3500); }
+      if (!S.profile.name) { e.target.checked = false; return toast('Sätt ditt namn under Profil först', 3500); }
       try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, share: e.target.checked } }); S.profile.share = e.target.checked; render(); }
       catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
     };
@@ -4567,7 +4600,7 @@ function tabEvents(el) {
       const title = $('#evTitle').value.trim(), options = $$('[data-evopt]').map(i => i.value).filter(Boolean);
       if (!title) return toast('Skriv en rubrik');
       if (!options.length) return toast('Föreslå minst en tid');
-      if (!S.profile.name) return toast('Sätt ditt namn under Inställningar först', 3500);
+      if (!S.profile.name) return toast('Sätt ditt namn under Profil först', 3500);
       try { await api('/api/events', { method: 'POST', body: { title, place: $('#evPlace').value.trim(), note: $('#evNote').value.trim(), options: [...new Set(options)] } }); toast('Spelkvällen är skapad'); pushSend('event', { title }); reload(); }
       catch (err) { toast('Kunde inte skapa: ' + err.message, 4000); }
       return;
@@ -4620,7 +4653,7 @@ function render() {
   else if (h.startsWith('/samling')) viewCollection();
   else if (h.startsWith('/quiz')) viewQuiz();
   else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) { const code = m[1] || ''; lazyView('sets', () => typeof viewSets === 'function', () => viewSets(code), 'set'); }
-  else if (h.startsWith('/installningar')) viewSettings();
+  else if (h.startsWith('/installningar') || h.startsWith('/profil')) viewSettings();
   else if (h.startsWith('/om')) viewAbout();
   else viewDecks();
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);
