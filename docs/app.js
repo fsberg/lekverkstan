@@ -639,7 +639,7 @@ function updateProfBtn() {
 }
 function setNav(which) {
   $$('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === which));
-  $$('#bnMore').forEach(b => b.classList.toggle('on', !['lekar', 'samling', 'set', 'matcher'].includes(which)));
+  $$('#bnMore').forEach(b => b.classList.toggle('on', !['lekar', 'samling', 'matcher', 'kompisar'].includes(which)));
   $$('#profBtn').forEach(b => b.classList.toggle('on', which === 'profil'));
   $$('.top nav a').forEach(a => {
     a.classList.toggle('on', a.dataset.nav === which);
@@ -668,7 +668,7 @@ function onboardHtml() {
   const act = { name: `<div class="row"><input type="text" id="obName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1"><button class="btn primary small" id="obNameOk">Spara</button></div>`,
     deck: '<button class="btn primary small" data-ob="deck">+ Ny lek</button>',
     coll: '<a class="btn small" href="#/samling">📷 Till samlingen</a>',
-    group: '<a class="btn small" href="#/matcher/grupp">👥 Spelgrupper</a>' };
+    group: '<a class="btn small" href="#/kompisar">👥 Spelgrupper</a>' };
   const next = steps.find(x => !x.done);
   return `<div class="card onboard" style="margin-top:1rem">
     <div class="row"><h2 style="margin:0">Kom igång</h2><span class="muted small">${n} av ${steps.length} klart</span><span class="spacer"></span><button class="btn small" id="obHide" title="Dölj checklistan">Dölj</button></div>
@@ -701,7 +701,7 @@ function viewDecks() {
     const rec = deckRecord(S.games.filter(g => g.deck_id === d.id));
     return `<a class="card deck-tile" href="#/lek/${d.id}">
       <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></div>
-      <div class="body"><b>${esc(d.name)}</b>${d.public ? ' <span class="pill" title="Syns för andra under Utforska">publik</span>' : ''}
+      <div class="body"><b>${esc(d.name)}</b>${d.public ? ' <span class="pill" title="Syns för andra under Kompisar">publik</span>' : ''}
         <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span>
         ${d.built ? '<span class="pill good" title="Korten sitter i leken">byggd</span>' : ''}${rec.n ? `<span class="pill" title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}
         <span class="pill" title="Värde: ${priceWhat()}">${d.cards.some(c => !S.cards[c.name] && !S.notFound.has(c.name)) ? 'räknar…' : krE(deckValue(d))}</span></div>
@@ -785,7 +785,7 @@ function viewDeck(id) {
       <a href="#/" class="icon-btn" aria-label="Tillbaka">←</a>
       <input type="text" id="deckName" value="${esc(deck.name)}" style="font-size:1.3rem;font-weight:700;flex:1;min-width:180px;border-color:transparent;background:transparent">
       <select id="deckFormat"><option value="commander" ${deck.format === 'commander' ? 'selected' : ''}>Commander</option><option value="modern" ${deck.format === 'modern' ? 'selected' : ''}>Modern</option></select>
-      ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Utforska för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Utforska.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
+      ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Kompisar för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Kompisar.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
       ${S.v6 ? `<label class="small row" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
       <button class="icon-btn" id="deckMore" aria-label="Fler val för leken" title="Bild, dela, jämför, exportera, radera">⋯</button>
     </div>
@@ -797,7 +797,7 @@ function viewDeck(id) {
   $('#deckFormat').onchange = e => { deck.format = e.target.value; saveDeckSoon(deck); render(); };
   if ($('#deckPublic')) $('#deckPublic').onchange = e => {
     deck.public = e.target.checked; saveDeckSoon(deck);
-    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Utforska' : 'Publik! Sätt ditt namn under Profil så syns vem den är från') : 'Leken är privat igen', 3500);
+    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Kompisar' : 'Publik! Sätt ditt namn under Profil så syns vem den är från') : 'Leken är privat igen', 3500);
   };
   if ($('#built')) $('#built').onchange = async e => {
     const on = e.target.checked;
@@ -2182,7 +2182,7 @@ function profileHead() {
         <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren.</p>
         <div class="row"><input type="text" id="dispName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1" value="${esc(name)}"><button class="btn primary" id="saveName">Spara</button></div></details>` : ''}
       <div class="prof-links" style="margin-top:.6rem">
-        ${S.cloud && S.v11 ? `<a class="btn small" href="#/matcher/grupp">👥 Spelgrupper${groups ? ` (${groups})` : ''}</a>` : ''}
+        ${S.cloud && S.v11 ? `<a class="btn small" href="#/kompisar">👥 Spelgrupper${groups ? ` (${groups})` : ''}</a>` : ''}
         <a class="btn small" href="#/onskelista">♥ Önskelista</a>
         <a class="btn small" href="#/matcher/analys">📊 Statistik</a>
       </div></div>
@@ -2336,7 +2336,7 @@ async function renderGroups() {
     // andras saker kan ha blivit synliga eller försvunnit
     S.publicDecks = null; S.trades = null; S.events = null; S.groups = null; S.wants = null;
     try { const st = await api('/api/state'); S.users = st.users; } catch {}
-    if (/^#\/matcher\/grupp/.test(location.hash)) render(); else renderGroups();
+    if (/^#\/(kompisar|matcher\/grupp)/.test(location.hash)) render(); else renderGroups();
   };
   const run = async (f, msg) => { try { await f(); await after(msg); } catch (e) { toast(e.message, 4500); } };
   $('#gJoinGo').onclick = () => { const code = $('#gJoin').value.trim(); if (code) run(() => api('/api/groups/join', { method: 'POST', body: { code } }), 'Du är med i spelgruppen'); };
@@ -2375,7 +2375,7 @@ async function viewJoinLink(code) {
   box.innerHTML = '<p class="muted">Kollar inbjudan…</p>';
   const gs = await api('/api/groups').catch(() => []);
   const have = gs.find(g => g.code === code);
-  if (have) { toast(`Du är med i ${have.name}`, 3500); location.replace('#/matcher/grupp'); return; }
+  if (have) { toast(`Du är med i ${have.name}`, 3500); location.replace('#/kompisar'); return; }
   box.innerHTML = `<div class="card" style="max-width:480px;margin:1rem auto"><h1>Inbjudan till en spelgrupp</h1>
     <p>Du har fått en inbjudan med koden <code>${esc(code)}</code>. I spelgruppen ser ni varandras publika lekar, bytesbörsen, spelkvällar och topplistan.</p>
     <p class="row"><a class="btn" href="#/">Inte nu</a><span class="spacer"></span><button class="btn primary" id="jlGo">Gå med i spelgruppen</button></p></div>`;
@@ -2387,7 +2387,7 @@ async function viewJoinLink(code) {
       try { const st = await api('/api/state'); S.users = st.users; } catch {}
       const g = (await api('/api/groups').catch(() => [])).find(x => x.code === code);
       toast(g ? `Välkommen till ${g.name}!` : 'Du är med i spelgruppen', 3500);
-      location.replace('#/matcher/grupp');
+      location.replace('#/kompisar');
     } catch (e) { toast(e.message, 4500); $('#jlGo').disabled = false; }
   };
 }
@@ -2505,16 +2505,15 @@ function coverModal(deck) {
 }
 
 function viewExplore(sub) {
-  setNav('utforska');
-  const tabs = [['lekar', 'Publika lekar'], ['byte', 'Bytesbörs'], ['forslag', 'Bytesförslag'], ...(S.v4 ? [['bokningar', 'Bokningar' + (bookingAlerts() ? ` <span class="badge">${bookingAlerts()}</span>` : '')]] : [])];
+  setNav('kompisar');
   sub = ['byte', 'forslag', 'bokningar'].includes(sub) ? sub : 'lekar';
   if (S.cloud && S.v11 && !S.groups && !viewExplore.gl) { viewExplore.gl = true; loadGroups().then(() => { viewExplore.gl = false; if (location.hash.startsWith('#/utforska') && (S.groups || []).length > 1) render(); }); }
-  $('#app').innerHTML = `<div class="row"><h1>Utforska</h1><span class="spacer"></span>${sub === 'lekar' || sub === 'byte' ? groupFilterHtml() : ''}<button class="btn small" id="reload">↻ Uppdatera</button></div>
-    <div class="tabs">${tabs.map(([k, l]) => `<a class="${k === sub ? 'on' : ''}" href="#/utforska/${k}">${l}</a>`).join('')}</div><div id="ex"></div>`;
+  $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1><span class="spacer"></span>${sub === 'lekar' || sub === 'byte' ? groupFilterHtml() : ''}<button class="btn small" id="reload">↻ Uppdatera</button></div>
+    ${friendTabs(sub)}<div id="ex"></div>`;
   $('#reload').onclick = async () => { await Promise.all([loadPublic(true), loadTrades(true), loadBookings(true), loadWants(true), loadGroups(true)]); render(); };
   if ($('#grpF')) $('#grpF').onchange = e => { viewExplore.grp = e.target.value; render(); };
   const ex = $('#ex');
-  if (!S.cloud) { ex.innerHTML = '<div class="card empty">Utforska finns bara i molnversionen.</div>'; return; }
+  if (!S.cloud) { ex.innerHTML = '<div class="card empty">Kompisar finns bara i molnversionen.</div>'; return; }
   if (sub === 'lekar') {
     if (!S.publicDecks) { ex.innerHTML = '<p class="muted">Hämtar…</p>'; loadPublic().then(async () => { await ensureCards(S.publicDecks.flatMap(d => d.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => c.name))).catch(() => {}); render(); }); return; }
     const pubs = S.publicDecks.filter(d => inGroupFilter(d.owner));
@@ -2635,9 +2634,8 @@ function bookingAlerts() {
   return (S.bookings || []).filter(b => (!b.mine && b.status === 'requested') || (b.mine && ['accepted', 'declined', 'done'].includes(b.status) && Date.parse(b.updated) > seen)).length;
 }
 function updateBookBadge() {
-  const a = $('[data-nav=utforska]'); if (!a) return;
   const n = bookingAlerts();
-  a.innerHTML = `Utforska${n ? ` <span class="badge">${n}</span>` : ''}`;
+  $$('[data-nav=kompisar]').forEach(a => { const b = a.querySelector('.badge') || (n ? a.appendChild(Object.assign(document.createElement('span'), { className: 'badge' })) : null); if (b) { if (n) b.textContent = n; else b.remove(); } });
   updateBell();
 }
 function bookModal(t) {
@@ -2908,7 +2906,7 @@ function viewCompare(aId, bId) {
 }
 
 function viewPublicDeck(id) {
-  setNav('utforska');
+  setNav('kompisar');
   if (!S.publicDecks) { $('#app').innerHTML = '<p class="muted">Hämtar…</p>'; loadPublic().then(render); return; }
   const d = S.publicDecks.find(x => x.id === id);
   if (!d) { $('#app').innerHTML = '<div class="empty">Leken finns inte längre eller är inte publik. <a href="#/utforska">Tillbaka</a></div>'; return; }
@@ -2918,7 +2916,7 @@ function viewPublicDeck(id) {
   for (const c of d.cards) { const k = c.board === 'main' ? mainType(S.cards[c.name]) : c.board === 'commander' ? 'Commander' : c.board; (groups[k] = groups[k] || []).push(c); }
   const order = ['Commander', ...TYPE_ORDER, 'Other', 'side', 'maybe'];
   const miss = missingCards(d);
-  $('#app').innerHTML = `<div class="row"><a href="#/utforska" class="icon-btn" aria-label="Tillbaka">←</a><div style="flex:1"><h1>${esc(d.name)}</h1><div class="muted small">${FORMAT_SV[d.format]} · av ${esc(d.ownerName)} · ${deckTotal(d)} kort · uppdaterad ${new Date(d.updated).toLocaleDateString('sv-SE')}</div></div>
+  $('#app').innerHTML = `<div class="row"><a href="#/utforska/lekar" class="icon-btn" aria-label="Tillbaka">←</a><div style="flex:1"><h1>${esc(d.name)}</h1><div class="muted small">${FORMAT_SV[d.format]} · av ${esc(d.ownerName)} · ${deckTotal(d)} kort · uppdaterad ${new Date(d.updated).toLocaleDateString('sv-SE')}</div></div>
       ${S.decks.length ? `<button class="btn" id="cmpPub">Jämför med min lek</button>` : ''}<button class="btn primary" id="copyDeck">Kopiera till mina lekar</button></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card"><div class="cols-cards">${order.filter(k => groups[k]).map(k => `<section><div class="section-head"><h3>${TYPE_SV[k]}</h3><span class="muted small">${groups[k].reduce((a, c) => a + c.qty, 0)}</span></div>
@@ -2971,7 +2969,7 @@ function viewGames(sub, arg) {
             <td class="small g-opp">${esc(g.opponents)}${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
             <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
       </div>
-      <div class="card" style="align-self:start"><h2>Logga en match</h2>
+      <details class="card glog" style="align-self:start" ${S.games.length ? '' : 'open'}><summary><b>+ Logga en match</b> <span class="small muted">utan livräknaren</span></summary>
         <p><label class="small">Lek<br><select id="gDeck" style="width:100%">${S.decks.slice().sort((a, b) => b.updated - a.updated).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}<option value="">Annan lek…</option></select></label></p>
         <p id="gOtherWrap" hidden><input type="text" id="gOther" placeholder="Lekens namn" style="width:100%" maxlength="80"></p>
         <p class="row"><label class="small">Datum<br><input type="date" id="gDate" value="${today}"></label>
@@ -2981,7 +2979,7 @@ function viewGames(sub, arg) {
         <p><input type="text" id="gNotes" placeholder="Anteckning (valfritt)" style="width:100%" maxlength="1000"></p>
         ${detailsFields('g')}
         <p class="row"><span class="spacer"></span><button class="btn primary" id="gSave">Spara match</button></p>
-        <p class="muted small">${S.cloud && S.v7 ? 'Spelloggen är privat om du inte väljer att visa den i Topplistan. Anteckningar syns aldrig.' : 'Spelloggen är privat, ingen annan ser den.'}</p></div>
+        <p class="muted small">${S.cloud && S.v7 ? 'Spelloggen är privat om du inte väljer att visa den i Topplistan. Anteckningar syns aldrig.' : 'Spelloggen är privat, ingen annan ser den.'}</p></details>
     </div></div>`;
   let result = 'win';
   $('#gDeck').onchange = e => { $('#gOtherWrap').hidden = !!e.target.value; };
@@ -4567,10 +4565,10 @@ function tabEvents(el) {
 }
 // Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
-  setNav('matcher');
-  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/matcher\/(grupp|topplista|spelkvall)/.test(location.hash)) render(); }).catch(() => { S.groups = []; render(); }); return; }
+  setNav('kompisar');
+  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }).catch(() => { S.groups = []; render(); }); return; }
   if (S.v11 && !S.groups.length) {
-    $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}
+    $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}
       <div class="card" style="margin-top:1rem"><h2>Spela med kompisarna</h2>
         <p>I en spelgrupp ser ni varandras publika lekar och kort till byte, planerar spelkvällar, delar livräknaren och tävlar i topplistan.</p>
         <p class="small muted">Inget av ditt syns för någon annan förrän du är med i en spelgrupp.</p></div>
@@ -4578,7 +4576,7 @@ function viewGroup() {
     renderGroups();
     return;
   }
-  $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
+  $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
     <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en spelgrupp med. Bjud in någon genom att skicka spelgruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
     <div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
   if (S.v15) tabActivity($('#grpA'));
@@ -4590,7 +4588,15 @@ function viewTourPage() {
   $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('turnering')}<div id="grp" style="margin-top:1rem"></div>`;
   tabTour($('#grp'));
 }
-const gameTabs = sub => `<div class="tabs">${[['liv', 'Livräknare', '#/liv'], ['', 'Matcher', '#/matcher'], ['turnering', 'Turnering', '#/matcher/turnering'], ...(S.cloud && S.v7 ? [['grupp', 'Spelgrupp', '#/matcher/grupp']] : [])].map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}${k === 'liv' && lifeState()?.players ? ' ●' : ''}</a>`).join('')}</div>`;
+const gameTabs = sub => `<div class="tabs">${[['liv', 'Livräknare', '#/liv'], ['', 'Matcher', '#/matcher'], ['turnering', 'Turnering', '#/matcher/turnering']].map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</div>`;
+// Kompisar: spelgruppen, publika lekar och byten
+const friendTabs = sub => {
+  const n = S.v4 ? bookingAlerts() : 0;
+  const top = [['grupp', 'Spelgrupp', '#/kompisar'], ['lekar', 'Publika lekar', '#/utforska/lekar'], ['byte', 'Byten' + (n ? ` <span class="badge">${n}</span>` : ''), '#/utforska/byte']];
+  const cur = ['byte', 'forslag', 'bokningar'].includes(sub) ? 'byte' : sub;
+  const subs = cur === 'byte' ? `<div class="seg subtabs">${[['byte', 'Bytesbörs'], ['forslag', 'Förslag'], ...(S.v4 ? [['bokningar', 'Bokningar' + (n ? ` <span class="badge">${n}</span>` : '')]] : [])].map(([k, l]) => `<a class="${k === sub ? 'on' : ''}" href="#/utforska/${k}">${l}</a>`).join('')}</div>` : '';
+  return `<div class="tabs">${top.map(([k, l, href]) => `<a class="${k === cur ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</div>${subs}`;
+};
 
 function render() {
   const h = location.hash.slice(1) || '/';
@@ -4603,6 +4609,7 @@ function render() {
   else if ((m = h.match(/^\/publik\/([\w-]+)/))) viewPublicDeck(m[1]);
   else if ((m = h.match(/^\/jamfor\/([\w-]+)\/([\w-]+)/))) viewCompare(m[1], m[2]);
   else if (h.startsWith('/utforska')) viewExplore(h.split('/')[2]);
+  else if (h.startsWith('/kompisar')) viewGroup();
   else if (h.startsWith('/matcher')) viewGames(h.split('/')[2], h.split('/')[3]);
   else if (h.startsWith('/bygg')) viewBuild();
   else if (h.startsWith('/regler')) lazyView('rules', () => typeof viewRules === 'function', () => viewRules(h.split('/')[2]), 'regler');

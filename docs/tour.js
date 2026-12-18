@@ -197,7 +197,7 @@ function tourList(el) {
         <label class="small" style="flex:1">Min lek<br><select id="tnDeck" style="width:100%"><option value="">Välj senare</option>${S.decks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label></p>
       <h3>Bjud in</h3>
       ${users.length ? `<div class="tour-pick">${users.map(u => `<label class="chk"><input type="checkbox" value="${u.id}"> ${esc(u.name)}</label>`).join('')}</div>`
-        : '<p class="small muted">Ingen att bjuda in än. Bara de i dina spelgrupper som har ett namn syns här – bjud in under <a href="#/matcher/grupp">Spela → Spelgrupp</a>.</p>'}
+        : '<p class="small muted">Ingen att bjuda in än. Bara de i dina spelgrupper som har ett namn syns här – bjud in under <a href="#/kompisar">Kompisar → Spelgrupp</a>.</p>'}
       <p class="small muted">De inbjudna får en notis, tackar ja och väljer lek. Du startar när alla har svarat.</p>
       <p class="row"><span class="spacer"></span><button class="btn primary" id="tnGo">Skicka inbjudningar</button></p></div>` : ''}
     ${list.length ? `<div class="deck-grid">${list.map(row).join('')}</div>` : open ? '' : '<div class="card empty" style="margin-top:1rem">Inga turneringar än. Skapa en och bjud in kompisarna.</div>'}`;

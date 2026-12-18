@@ -52,6 +52,15 @@ const waitFor = async (fn, ms = 3000) => { for (let i = 0; i < ms / 50 && !fn();
   ok(/2 av 4 klart/.test($('.onboard')?.textContent || ''), 'spelgruppen räknas som klar');
   $('#obHide').click(); await sleep(50);
   ok(!$('.onboard') && w.localStorage.getItem('lv-onboard') === 'done', 'Dölj tar bort listan');
+  // menyerna: Kompisar samlar spelgrupp, publika lekar och byten; Spela har bara spelandet
+  ok($('.top nav [data-nav="kompisar"]') && !$('.top nav [data-nav="utforska"]') && $('.bottom-nav [data-nav="kompisar"]') && !$('.bottom-nav [data-nav="set"]'), 'Kompisar i menyerna, Set ur flikraden');
+  w.location.hash = '#/utforska/forslag'; await sleep(150);
+  ok(/Kompisar/.test($('#app h1').textContent) && [...d.querySelectorAll('#app .tabs a')].map(a => a.textContent.trim()).join('|') === 'Spelgrupp|Publika lekar|Byten' && $('.subtabs a.on')?.textContent === 'Förslag', 'Kompisar-flikar med Byten-underflikar');
+  ok($('.bottom-nav [data-nav="kompisar"]').classList.contains('on'), 'Kompisar markerad i flikraden');
+  w.location.hash = '#/liv'; await sleep(150);
+  ok([...d.querySelectorAll('#app .tabs a')].map(a => a.textContent.trim()).join('|') === 'Livräknare|Matcher|Turnering', 'Spela: Livräknare, Matcher, Turnering');
+  w.location.hash = '#/matcher'; await sleep(150);
+  ok($('details.glog') && $('details.glog').open, 'utan matcher är logga-formuläret öppet');
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   process.exit(fails ? 1 : 0);
 })();

@@ -1008,3 +1008,10 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .ob-steps li.done b { color: var(--muted); font-weight: 500; text-decoration: line-through; }
 .ob-steps li.next .ob-ic { background: var(--accent); color: var(--accent-text, #fff); }
 .ob-steps li > div { flex: 1; min-width: 0; }
+
+/* länkar som segment (Kompisar → Byten) och hopfälld matchlogg */
+.seg a { padding: .35rem .7rem; background: var(--surface); color: var(--text-2); font-size: .85rem; text-decoration: none; white-space: nowrap; }
+.seg a + a { border-left: 1px solid var(--line, var(--border)); }
+.seg a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+details.glog > summary { cursor: pointer; padding: .2rem 0; }
+details.glog[open] > summary { margin-bottom: .6rem; }

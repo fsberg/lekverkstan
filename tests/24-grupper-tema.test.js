@@ -47,7 +47,7 @@ const G1 = '11111111-1111-4111-8111-111111111111', G2 = '22222222-2222-4222-8222
   await sleep(300);
 
   // --- 1: inställningar, länk och nya konton ---
-  w.location.hash = '#/matcher/grupp'; await waitFor(() => $('[data-grp]'));
+  w.location.hash = '#/kompisar'; await waitFor(() => $('[data-grp]'));
   ok($('[data-glink]') && /länk/.test($('[data-glink]').textContent), 'ägaren har knapp för länken');
   ok($('[data-gsignup]')?.checked, 'nya konton påslaget');
   const cb = $('[data-gsignup]'); cb.checked = false; cb.dispatchEvent(new w.Event('change', { bubbles: true }));
@@ -58,10 +58,10 @@ const G1 = '11111111-1111-4111-8111-111111111111', G2 = '22222222-2222-4222-8222
   // --- 2: inbjudningslänk ---
   w.location.hash = '#/gruppkod/ZZZZ-1111'; await waitFor(() => $('#jlGo'));
   ok(/Inbjudan/.test($('#app').textContent) && /ZZZZ-1111/.test($('#app').textContent), 'inbjudningssidan visas');
-  $('#jlGo').click(); await waitFor(() => w.location.hash === '#/matcher/grupp');
-  ok(groups.length === 2 && w.location.hash === '#/matcher/grupp', 'gick med och hamnade på Spelgrupp');
-  w.location.hash = '#/gruppkod/AB12-CD34'; await waitFor(() => w.location.hash === '#/matcher/grupp');
-  ok(w.location.hash === '#/matcher/grupp' && calls.filter(c => c.path === '/api/groups/join').length === 1, 'redan med: ingen ny anslutning');
+  $('#jlGo').click(); await waitFor(() => w.location.hash === '#/kompisar');
+  ok(groups.length === 2 && w.location.hash === '#/kompisar', 'gick med och hamnade på Spelgrupp');
+  w.location.hash = '#/gruppkod/AB12-CD34'; await waitFor(() => w.location.hash === '#/kompisar');
+  ok(w.location.hash === '#/kompisar' && calls.filter(c => c.path === '/api/groups/join').length === 1, 'redan med: ingen ny anslutning');
 
   // --- 3: gruppfilter i Utforska ---
   w.S.groups = null;

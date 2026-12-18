@@ -19,10 +19,10 @@
   Object.assign(S, st);
   if (typeof updateProfBtn === 'function') updateProfBtn();
   S.decks.forEach(markDeckBase); // ändringsloggen jämför mot läget vid start
-  if (!S.cloud) $$('[data-nav=utforska]').forEach(a => a.remove());
+  if (!S.cloud) $$('[data-nav=kompisar]').forEach(a => a.remove());
   if (S.cloud && lifeState()?.room) roomJoin(lifeState().room);
   if (S.cloud && S.v13 && !S.offline && typeof loadTours === 'function') loadTours().then(updateBell);
-  if (S.cloud && S.v4 && !S.offline) loadBookings().then(() => location.hash.startsWith('#/utforska') && render());
+  if (S.cloud && S.v4 && !S.offline) loadBookings().then(() => /^#\/(utforska|kompisar)/.test(location.hash) && render());
   if (S.cloud && S.v7 && !S.offline) loadEvents().then(updateBell);
   // namnet frågas efter i Kom igång-listan på startsidan
   if (!S.v3) $$('[data-nav=onskelista]').forEach(a => a.remove());
