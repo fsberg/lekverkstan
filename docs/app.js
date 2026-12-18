@@ -37,6 +37,7 @@ async function api(path, opts = {}) {
 }
 function toast(msg, ms = 2200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  t.classList.remove('in'); void t.offsetWidth; t.classList.add('in'); // glider in varje gång
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
 }
 
@@ -457,7 +458,7 @@ function cardModal(name, deck) {
       btn.onclick = async () => {
         const open = btn.getAttribute('aria-expanded') !== 'true';
         btn.setAttribute('aria-expanded', open); btn.textContent = (open ? '▾' : '▸') + btn.textContent.slice(1);
-        el.hidden = !open; if (open && !el.dataset.done) { el.dataset.done = 1; el.innerHTML = '<p class="muted">Hämtar…</p>'; try { el.innerHTML = await load(); } catch (err) { delete el.dataset.done; el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; } }
+        el.hidden = !open; if (open && !el.dataset.done) { el.dataset.done = 1; el.innerHTML = skel('Hämtar…'); try { el.innerHTML = await load(); } catch (err) { delete el.dataset.done; el.innerHTML = `<p class="muted">Kunde inte hämta: ${esc(err.message)}</p>`; } }
       };
     };
     if ($('#rulGo', box)) toggle($('#rulGo', box), $('#rulBox', box), async () => {
@@ -632,6 +633,8 @@ function tidyHelp(root) {
     p.replaceWith(d); d.appendChild(p);
   }
 }
+// grå platshållare medan något laddas, så att sidan inte hoppar
+const skel = (label, n = 3) => `<div class="skel" role="status" aria-label="${esc(label)}">${'<div class="sk"></div>'.repeat(n)}</div>`;
 // visar att flikar och tabeller fortsätter åt höger
 function markOverflow(root) {
   for (const el of (root || document).querySelectorAll('.tabs, .table-scroll')) {
@@ -641,6 +644,10 @@ function markOverflow(root) {
   }
 }
 addEventListener('resize', () => markOverflow());
+// mjuk övergång bara när man byter sida eller flik, inte vid varje omritning
+const navAnim = () => { const a = $('#app'); a.classList.add('nav-anim'); clearTimeout(navAnim.t); navAnim.t = setTimeout(() => a.classList.remove('nav-anim'), 400); };
+addEventListener('hashchange', navAnim);
+document.addEventListener('click', e => { if (e.target.closest('.tabs button, .tabs a, .seg button, .seg a')) navAnim(); }, true);
 new MutationObserver(() => { cancelAnimationFrame(tidyHelp.raf); tidyHelp.raf = requestAnimationFrame(() => { tidyHelp($('#app')); markOverflow($('#app')); }); }).observe($('#app'), { childList: true, subtree: true });
 
 // profilknappen visar initialen när namnet finns
@@ -712,11 +719,9 @@ function viewDecks() {
     const share = ownedShare(d);
     const rec = deckRecord(S.games.filter(g => g.deck_id === d.id));
     return `<a class="card deck-tile" href="#/lek/${d.id}">
-      <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></div>
-      <div class="body"><b>${esc(d.name)}</b>${d.public ? ' <span class="pill" title="Syns för andra under Kompisar">publik</span>' : ''}
-        <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span>
-        ${d.built ? '<span class="pill good" title="Korten sitter i leken">byggd</span>' : ''}${rec.n ? `<span class="pill" title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}
-        <span class="pill" title="Värde: ${priceWhat()}">${d.cards.some(c => !S.cards[c.name] && !S.notFound.has(c.name)) ? 'räknar…' : krE(deckValue(d))}</span></div>
+      <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}">${d.public ? '<span class="dt-pub" title="Publik – syns för andra under Kompisar" aria-label="Publik">🌐</span>' : ''}</div>
+      <div class="body"><b>${esc(d.name)}</b>
+        <div class="dt-meta small"><span>${FORMAT_SV[d.format]}</span>${d.built ? '<span class="good" title="Korten sitter i leken">✓ byggd</span>' : ''}${rec.n ? `<span title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}<span title="Värde: ${priceWhat()}">${d.cards.some(c => !S.cards[c.name] && !S.notFound.has(c.name)) ? 'räknar…' : krE(deckValue(d))}</span></div>
         <div class="ownbar" title="Du äger ${Math.round(share * 100)} % av korten"><div style="width:${share * 100}%"></div></div>
         <div class="small ${miss ? 'muted' : 'good'}">${miss ? `Du har ${Math.max(0, deckTotal(d) - miss)} av ${deckTotal(d)} kort` : `✓ Du har alla ${deckTotal(d)} kort`}</div></div></a>`;
   }).join('');
@@ -793,12 +798,12 @@ function viewDeck(id) {
   const cur = groups.find(g => g[1].some(t => t[0] === S.tab));
   viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
   $('#app').innerHTML = `
-    <div class="row">
-      <a href="#/" class="icon-btn" aria-label="Tillbaka">←</a>
+    <div class="row deck-head">
+      <a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a>
       <input type="text" id="deckName" value="${esc(deck.name)}" style="font-size:1.3rem;font-weight:700;flex:1;min-width:180px;border-color:transparent;background:transparent">
       <select id="deckFormat"><option value="commander" ${deck.format === 'commander' ? 'selected' : ''}>Commander</option><option value="modern" ${deck.format === 'modern' ? 'selected' : ''}>Modern</option></select>
-      ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Kompisar för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Kompisar.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
-      ${S.v6 ? `<label class="small row" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
+      ${S.cloud ? `<label class="small row chip-tog" title="${S.v11 ? 'Publika lekar syns under Kompisar för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Kompisar.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
+      ${S.v6 ? `<label class="small row chip-tog" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
       <button class="icon-btn" id="deckMore" aria-label="Fler val för leken" title="Bild, dela, jämför, exportera, radera">⋯</button>
     </div>
     <div class="tabs">${groups.map(([l, subs]) => `<button data-tab="${viewDeck.last[l] || subs[0][0]}" class="${cur[0] === l ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1261,7 +1266,7 @@ async function drawPlan(deck, el) {
   if (!el.isConnected) return;
   if (!data) { el.innerHTML = head + '<p class="muted small">EDHREC har ingen sida för den här befälhavaren än.</p>'; return; }
   const need = [...new Set(data.lists.flatMap(l => l.cards.map(c => c.name)))].filter(n => !S.cards[n] && !S.notFound.has(n));
-  if (need.length) { el.innerHTML = head + '<p class="muted">Hämtar priser…</p>'; await ensureCards(need).catch(() => {}); if (!el.isConnected) return; }
+  if (need.length) { el.innerHTML = head + skel('Hämtar priser…', 4); await ensureCards(need).catch(() => {}); if (!el.isConnected) return; }
   let budget = 200; try { const v = JSON.parse(localStorage.getItem('lv-upbudget') || '{}')[deck.id]; if (v != null) budget = +v; } catch {}
   const plan = upgradePlan(deck, data, budget);
   const sel = drawPlan.sel?.deck === deck.id && drawPlan.sel.sig === plan.picks.map(p => p.in).join() ? drawPlan.sel.set : new Set(plan.picks.map((_, i) => i));
@@ -1316,7 +1321,7 @@ function tabImprove(deck, tab) {
       // det som behöver göras först, det som redan är bra bakom en rad
       return gaps.filter(g => g.state !== 'ok').map(gapHtml).join('') + (okG.length ? `<details class="gap-ok"${bad ? '' : ' open'}><summary>✅ ${okG.length} ${okG.length === 1 ? 'sak är' : 'saker är'} bra</summary>${okG.map(gapHtml).join('')}</details>` : ''); })()}
     </div>
-    <div class="card" id="upPlan"><h2>Uppgraderingsplan</h2>${deck.format === 'commander' ? '<p class="muted">Hämtar från EDHREC…</p>' : '<p class="muted small">Planen bygger på EDHREC och finns bara för Commander-lekar.</p>'}</div>
+    <div class="card" id="upPlan"><h2>Uppgraderingsplan</h2>${deck.format === 'commander' ? skel('Hämtar från EDHREC…', 4) : '<p class="muted small">Planen bygger på EDHREC och finns bara för Commander-lekar.</p>'}</div>
   </div>`;
   tab.addEventListener('click', async e => {
     const a = e.target.closest('[data-gadd]'); if (a) { await addToDeck(deck, a.dataset.gadd); return; }
@@ -1471,7 +1476,7 @@ function tabSuggest(deck, tab) {
   if (!cmd.length) { tab.innerHTML = '<div class="card empty">Välj en befälhavare först (★ på ett kort i listan).</div>'; return; }
   const opt = tabSuggest.opt || (tabSuggest.opt = { hideIn: true, onlyOwned: false });
   const isFree = n => free(n, deck) > 0;
-  tab.innerHTML = `<div class="card"><p class="muted">Hämtar förslag från EDHREC för ${esc(cmd.join(' + '))}…</p></div>`;
+  tab.innerHTML = `<div class="card"><p class="muted small">Hämtar förslag från EDHREC för ${esc(cmd.join(' + '))}…</p>${skel('Hämtar förslag', 5)}</div>`;
   edhrecFor(cmd).then(data => {
     if (!tab.isConnected) return;
     if (!data) { tab.innerHTML = '<div class="card empty">EDHREC har ingen sida för den här befälhavaren än.</div>'; return; }
@@ -2074,13 +2079,13 @@ function viewCollection() {
             let span = 1; if (start) while (vrows[k + span]?.n === n) span++;
             const rs = span > 1 ? ` rowspan="${span}"` : '';
             return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${start ? '' : 'ver-row'}${span > 1 ? ' grp' : ''}${!start && vrows[k + 1]?.n !== n ? ' gend' : ''}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
-              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}${start && (used[n] || shared[n]) ? `<div class="small muted show-m">${used[n] ? 'I ' + esc([...used[n]].join(', ')) : ''}${shared[n] ? `<span class="warn"> · ⇄ har ${shared[n].own}, behövs ${shared[n].sum}</span>` : ''}</div>` : ''}</td>
+              <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}${start && (used[n] || shared[n]) ? `<div class="small muted show-m">${used[n] ? `<span class="in-lek" title="I ${esc([...used[n]].join(', '))}">🃏 ${used[n].size === 1 ? esc([...used[n]][0]) : used[n].size + ' lekar'}</span>` : ''}${shared[n] ? `<span class="warn"> · ⇄ har ${shared[n].own}, behövs ${shared[n].sum}</span>` : ''}</div>` : ''}</td>
             ${start ? `<td class="muted small hide-m"${rs}>${esc((S.cards[n]?.type_line || '').split(' — ')[0])}</td>
             <td class="small muted hide-m"${rs}>${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
             <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
             ${S.cloud && start ? `<td class="num"${rs}><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade title="Gäller kortet, alla versioner tillsammans" aria-label="Till byte"></td>` : ''}</tr>`; }).join(''); })()}
-          </tbody></table></div>` : `<div class="empty">${names.length ? 'Inga kort med det filtret.' : 'Samlingen är tom. Bocka i kort i dina lekar, sök ovan, eller klistra in en lista till höger.'}</div>`}
+          </tbody></table></div>` : `<div class="empty">${names.length ? 'Inga kort med det filtret.' : 'Samlingen är tom. Bocka i kort i dina lekar, sök ovan, eller klistra in en lista under Lägg till många.'}</div>`}
       </div>
       <div class="grid" style="align-content:start">
         ${valueCard()}
@@ -2529,7 +2534,7 @@ function viewExplore(sub) {
   const ex = $('#ex');
   if (!S.cloud) { ex.innerHTML = '<div class="card empty">Kompisar finns bara i molnversionen.</div>'; return; }
   if (sub === 'lekar') {
-    if (!S.publicDecks) { ex.innerHTML = '<p class="muted">Hämtar…</p>'; loadPublic().then(async () => { await ensureCards(S.publicDecks.flatMap(d => d.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => c.name))).catch(() => {}); render(); }); return; }
+    if (!S.publicDecks) { ex.innerHTML = skel('Hämtar…'); loadPublic().then(async () => { await ensureCards(S.publicDecks.flatMap(d => d.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => c.name))).catch(() => {}); render(); }); return; }
     const pubs = S.publicDecks.filter(d => inGroupFilter(d.owner));
     ex.innerHTML = pubs.length ? `<div class="deck-grid">${pubs.map(d => {
       const art = deckArt(d), share = ownedShare(d);
@@ -2544,7 +2549,7 @@ function viewExplore(sub) {
   if (sub === 'forslag') return tabTradeIdeas(ex);
   // bytesbörs
   if (!S.trades || !S.bookings) {
-    ex.innerHTML = '<p class="muted">Hämtar…</p>';
+    ex.innerHTML = skel('Hämtar…');
     Promise.all([loadTrades(), loadBookings()]).then(async () => { await ensureCards(S.trades.map(t => t.name)).catch(() => {}); render(); });
     return;
   }
@@ -2595,7 +2600,7 @@ function tradeIdeas() {
 }
 function tabTradeIdeas(ex) {
   if (!S.trades || !S.bookings || !S.wants) {
-    ex.innerHTML = '<p class="muted">Hämtar…</p>';
+    ex.innerHTML = skel('Hämtar…');
     Promise.all([loadTrades(), loadBookings(), loadWants()]).then(async () => { await ensureCards([...S.trades.map(t => t.name), ...S.wants.map(w => w.name)]).catch(() => {}); render(); });
     return;
   }
@@ -2669,7 +2674,7 @@ function bookModal(t) {
   });
 }
 function tabBookings(ex) {
-  if (!S.bookings) { ex.innerHTML = '<p class="muted">Hämtar…</p>'; loadBookings().then(render); return; }
+  if (!S.bookings) { ex.innerHTML = skel('Hämtar…'); loadBookings().then(render); return; }
   markBookingsSeen();
   const open = b => ['requested', 'accepted'].includes(b.status);
   const inc = S.bookings.filter(b => !b.mine), out = S.bookings.filter(b => b.mine);
@@ -2879,7 +2884,7 @@ function deckSummary(d) {
 function viewCompare(aId, bId) {
   setNav('lekar');
   const A = findDeck(aId), B = findDeck(bId);
-  if ((!A || !B) && S.cloud && !S.publicDecks) { $('#app').innerHTML = '<p class="muted">Hämtar…</p>'; loadPublic().then(render); return; }
+  if ((!A || !B) && S.cloud && !S.publicDecks) { $('#app').innerHTML = skel('Hämtar…'); loadPublic().then(render); return; }
   if (!A || !B) { $('#app').innerHTML = '<div class="empty">Någon av lekarna finns inte längre. <a href="#/">Tillbaka</a></div>'; return; }
   const unknown = [...A.cards, ...B.cards].map(c => c.name).filter(n => !S.cards[n] && !S.notFound.has(n));
   if (unknown.length && !viewCompare.loading) { viewCompare.loading = true; ensureCards(unknown).catch(() => {}).finally(() => { viewCompare.loading = false; render(); }); }
@@ -2921,7 +2926,7 @@ function viewCompare(aId, bId) {
 
 function viewPublicDeck(id) {
   setNav('kompisar');
-  if (!S.publicDecks) { $('#app').innerHTML = '<p class="muted">Hämtar…</p>'; loadPublic().then(render); return; }
+  if (!S.publicDecks) { $('#app').innerHTML = skel('Hämtar…'); loadPublic().then(render); return; }
   const d = S.publicDecks.find(x => x.id === id);
   if (!d) { $('#app').innerHTML = '<div class="empty">Leken finns inte längre eller är inte publik. <a href="#/utforska">Tillbaka</a></div>'; return; }
   const unknown = d.cards.map(c => c.name).filter(n => !S.cards[n] && !S.notFound.has(n));
@@ -2980,7 +2985,7 @@ function viewGames(sub, arg) {
         <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table class="games-table"><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
           ${S.games.slice(0, 100).map(g => `<tr class="g-row${detText(g.details) || g.notes || /\(/.test(g.opponents || '') ? ' g-more' : ''}"><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
             <td class="g-res"><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players}&nbsp;sp.</span></td>
-            <td class="small g-opp"><span class="opp-full">${esc(g.opponents)}</span><span class="opp-short">${esc((g.opponents || '').replace(/\s*\([^)]*\)/g, ''))}</span>${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
+            <td class="small g-opp"><span class="opp-full">${esc(g.opponents)}</span><span class="opp-short">${esc(parseOpps(g.opponents).map(o => o.name).join(', '))}</span>${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
             <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
       </div>
       <details class="card glog" style="align-self:start" ${S.games.length ? '' : 'open'}><summary><b>+ Logga en match</b> <span class="small muted">utan livräknaren</span></summary>
@@ -3237,7 +3242,15 @@ const detText = d => !d ? '' : [d.place ? `${d.place}:${d.place <= 2 ? 'a' : 'e'
 // ---------- lekanalys ----------
 // Motståndare skrivs som "Jonte (Atraxa), Kalle (Krenko)": namnet före parentesen, befälhavaren i den.
 function parseOpps(text) {
-  return String(text || '').split(/[,;&\n]| och | mot /i).map(t => t.trim()).filter(Boolean).map(t => {
+  // dela inte inuti parenteser: "Oskar (Talrand, Sky Summoner)" är en motståndare
+  const parts = []; let depth = 0, cur = '';
+  const src = String(text || '').replace(/ (och|mot) /gi, ',');
+  for (const ch of src) {
+    if (ch === '(') depth++; else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (!depth && /[,;&\n]/.test(ch)) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  parts.push(cur);
+  return parts.map(t => t.trim()).filter(Boolean).map(t => {
     const m = t.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
     return { name: (m ? m[1] : t).trim(), cmdr: m ? m[2].trim() : '' };
   });
@@ -3298,7 +3311,7 @@ function viewAnalysis(sel) {
     <div class="row" style="margin-top:1rem"><label class="small">Lek <select id="anDeck"><option value="">Alla lekar</option>${Object.entries(decks).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       ${sel && !sel.startsWith('x:') && S.decks.some(d => d.id === sel) ? `<a class="btn small" href="#/lek/${esc(sel)}">Öppna leken</a>` : ''}</div>
     ${!games.length ? '<div class="card empty" style="margin-top:1rem">Inga matcher loggade än. Logga matcher under Mina matcher eller avsluta en match i livräknaren.</div>' : `
-    <div class="stats" style="margin-top:1rem">
+    <div class="stats s3" style="margin-top:1rem">
       <div class="stat"><b>${tot.pct} %</b><span>vinster (${tot.win} av ${tot.n})</span></div>
       <div class="stat"><b>${cur}</b><span>${lastRes === 'win' ? 'vinster' : lastRes === 'loss' ? 'förluster' : 'oavgjorda'} i rad just nu</span></div>
       <div class="stat"><b>${best}</b><span>längsta vinstsviten</span></div>
@@ -3469,7 +3482,7 @@ const lazyLoaded = {};
 function lazyView(file, has, run, nav) {
   if (has()) return run();
   setNav(nav);
-  $('#app').innerHTML = '<div class="card empty"><p class="muted">Laddar…</p></div>';
+  $('#app').innerHTML = `<div class="card">${skel('Laddar…', 4)}</div>`;
   const v = ($('script[src*="app.js"]')?.getAttribute('src').match(/\?v=\w+/) || [''])[0];
   (lazyLoaded[file] = lazyLoaded[file] || loadScript(file + '.js' + v)).then(() => render(), e => { delete lazyLoaded[file]; $('#app').innerHTML = `<div class="card empty">${esc(e.message)}. <a href="javascript:location.reload()">Försök igen</a></div>`; });
 }
@@ -4276,7 +4289,7 @@ function tabLeader(el) {
       catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
     };
   };
-  el.innerHTML = '<p class="muted">Hämtar…</p>';
+  el.innerHTML = skel('Hämtar…');
   api('/api/leaderboard').then(rows => { if (el.isConnected) draw(rows); }).catch(e => { if (el.isConnected) el.innerHTML = `<div class="card empty">Kunde inte hämta: ${esc(e.message)}</div>`; });
 }
 
@@ -4519,7 +4532,7 @@ function eventHtml(e) {
     ${e.pods.length ? `<h3>Bord</h3><div class="grid cols-2">${e.pods.map((p, i) => `<div><b>Bord ${i + 1}</b><ul class="small" style="margin:.2rem 0;padding-left:1.1rem">${p.map(x => `<li>${esc(x.name)}${x.deck ? ` – ${esc(x.deck)}` : ''}${x.bracket ? ` (${x.bracket})` : ''}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}</div>`;
 }
 function tabEvents(el) {
-  if (!S.events) { el.innerHTML = '<p class="muted">Hämtar…</p>'; loadEvents(true).then(() => el.isConnected && render()); return; }
+  if (!S.events) { el.innerHTML = skel('Hämtar…'); loadEvents(true).then(() => el.isConnected && render()); return; }
   markEventsSeen(); updateBell();
   const list = S.events.filter(eventActive);
   el.innerHTML = `<div class="grid cols-2"><div class="grid" style="align-content:start">${list.map(eventHtml).join('') || '<div class="card empty">Inga spelkvällar planerade.</div>'}</div>
@@ -4581,19 +4594,19 @@ function tabEvents(el) {
 // Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('kompisar');
-  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }, () => { S.groups = []; render(); }); return; }
+  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<div class="card">${skel('Laddar spelgrupper…', 4)}</div>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }, () => { S.groups = []; render(); }); return; }
   if (S.v11 && !S.groups.length) {
     $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}
       <div class="card" style="margin-top:1rem"><h2>Spela med kompisarna</h2>
         <p>I en spelgrupp ser ni varandras publika lekar och kort till byte, planerar spelkvällar, delar livräknaren och tävlar i topplistan.</p>
         <p class="small muted">Inget av ditt syns för någon annan förrän du är med i en spelgrupp.</p></div>
-      <div class="card grp-manage"><div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></div>`;
+      <div class="card grp-manage"><div id="groups">${skel('Laddar spelgrupper…', 2)}</div></div>`;
     renderGroups();
     return;
   }
   $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
     <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en spelgrupp med. Bjud in någon genom att skicka spelgruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
-    <div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
+    <div id="groups">${skel('Laddar spelgrupper…', 2)}</div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
   if (S.v15) tabActivity($('#grpA'));
   if ($('#groups')) renderGroups();
   tabEvents($('#grpE')); tabLeader($('#grpL'));

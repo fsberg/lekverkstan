@@ -1074,3 +1074,80 @@ details.gap-ok > summary { cursor: pointer; padding: .5rem 0; color: var(--text-
   .wish-table tr.alert { background: var(--accent-soft, rgba(240,190,60,.12)); border-radius: 10px; }
   .wish-table tr.alert td { background: none !important; }
 }
+
+/* ---------- utseende, omgång 2 ---------- */
+/* lekkorten: bilden går ut i kanterna, allt om leken på en rad */
+.card.deck-tile { padding: 0; }
+.deck-tile .art { position: relative; }
+.dt-pub { position: absolute; top: .5rem; right: .5rem; z-index: 1; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.55); font-size: .95rem; backdrop-filter: blur(4px); }
+.dt-meta { display: flex; flex-wrap: wrap; align-items: center; color: var(--text-2); margin: .3rem 0 .5rem; }
+.dt-meta > span:not(:first-child)::before { content: '·'; margin: 0 .4rem; color: var(--muted); }
+.dt-meta .good { color: var(--good); }
+/* lekens sidhuvud: Publik och Ihopbyggd som knappar */
+.chip-tog { gap: .35rem; padding: .3rem .7rem; border: 1px solid var(--line-strong, var(--border)); border-radius: 99px; cursor: pointer; user-select: none; color: var(--text-2); min-height: 2.1rem; }
+.chip-tog input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+.chip-tog::before { content: '○'; font-size: .85em; }
+.chip-tog:has(input:checked) { background: var(--accent-soft, rgba(240,190,60,.15)); border-color: var(--accent); color: var(--accent); }
+.chip-tog:has(input:checked)::before { content: '✓'; }
+.chip-tog:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dh-back { font-size: 1.35rem; min-width: 2.6rem; min-height: 2.6rem; display: inline-grid; place-items: center; text-decoration: none; }
+@media (max-width: 720px) {
+  .deck-head { flex-wrap: wrap; gap: .4rem; }
+  .deck-head #deckName { order: 1; flex: 1 1 0 !important; min-width: 0 !important; font-size: 1.2rem !important; padding-left: .2rem; }
+  .deck-head .dh-back { order: 0; }
+  .deck-head #deckMore { order: 2; }
+  .deck-head #deckFormat { order: 3; }
+  .deck-head .chip-tog { order: 4; }
+  .deck-head::after { content: ''; order: 2; flex-basis: 100%; height: 0; }
+  .deck-head #deckMore { order: 2; }
+}
+/* livräknaren: spelarna som knappar */
+.pchips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 .7rem; }
+.pchip { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.5rem; padding: .3rem .85rem; border-radius: 99px; border: 1px solid var(--line-strong, var(--border)); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+.pchip.on { border-color: var(--accent); background: var(--accent-soft, rgba(240,190,60,.15)); }
+.pchip .seat { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: .75rem; font-weight: 700; }
+.pchip.guest { border-style: dashed; color: var(--text-2); background: none; }
+/* kortlistan: tydligare + och −, kompakt mana på mobilen */
+.clist .acts .icon-btn { color: var(--text-2); font-weight: 600; }
+@media (max-width: 720px) { .clist .acts [data-act="plus"], .clist .acts [data-act="minus"] { border: 1px solid var(--line, var(--border)); border-radius: 8px; } }
+@media (max-width: 560px) {
+  .clist .mana { display: inline; font-size: .7rem; }
+  .clist .mana .sym { font-size: .6rem; margin-left: 0; }
+}
+/* samlingen: vilken lek, som en liten etikett */
+.in-lek { display: inline-block; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; padding: 0 .45rem; border-radius: 99px; background: var(--surface-2); font-size: .72rem; }
+/* analys: tre rutor i bredd */
+.stats.s3 { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 560px) {
+  .stats.s3 .stat { padding: .5rem .55rem; }
+  .stats.s3 .stat b { font-size: 1.15rem; }
+  .stats.s3 .stat span { font-size: .72rem; }
+}
+/* laddning: grå platshållare */
+.skel { display: grid; gap: .6rem; padding: .3rem 0; }
+.skel .sk { height: 1rem; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--surface-2) 70%, var(--text) 8%) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: sk 1.3s linear infinite; }
+.skel .sk:nth-child(3n+1) { width: 92%; } .skel .sk:nth-child(3n+2) { width: 70%; } .skel .sk:nth-child(3n) { width: 82%; }
+@keyframes sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* små animationer */
+#app.nav-anim > :not(.tabs):not(.row) { animation: fadeUp .18s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.toast.in { animation: toastIn .22s cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 12px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+input[type=checkbox]:checked { animation: pop .2s ease-out; }
+@keyframes pop { 50% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) {
+  #app.nav-anim > *, .toast.in, input[type=checkbox]:checked { animation: none !important; }
+  .skel .sk { animation: none; }
+}
+/* spelarknapparna ersätter rullistorna; gästens namnruta visas fortfarande */
+#lNames:has(.pchips) select[data-pu] { display: none; }
+#lNames:has(.pchips) p:has(> select[data-pu]) { margin: 0; }
+#lNames:has(.pchips) input[data-pg]:not([hidden]) { margin: 0 0 .4rem !important; }
+/* kortlistan på mobilen: smalare knappar så att namnen får plats */
+@media (max-width: 560px) {
+  .clist .acts .icon-btn { width: 1.75rem !important; min-width: 1.75rem; min-height: 1.9rem; font-size: .95rem; }
+  .clist .acts { gap: .2rem; }
+  .clist .mana .sym { width: .95em; height: .95em; line-height: .95em; }
+  .clist .q { width: 1rem; }
+}
+.in-lek { max-width: 7.5rem; }

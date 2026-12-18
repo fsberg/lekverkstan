@@ -152,7 +152,7 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   ok(!/rules\.js|sets\.js/.test([...d.querySelectorAll('script[src]')].map(s => s.src).join()), 'rules.js och sets.js laddas inte vid start');
   ok(/rules\.js/.test(fs.readFileSync(path.join(DOCS, 'sw.js'), 'utf8')), 'men finns i service workerns cache');
   w.location.hash = '#/set'; await sleep(80);
-  ok(/Laddar/.test($('#app').textContent) && d.querySelector('script[src^="sets.js?v="]'), 'Set: visar Laddar och hämtar sets.js');
+  ok(($('#app').querySelector('.skel[aria-label^="Laddar"]') || /Laddar/.test($('#app').textContent)) && d.querySelector('script[src^="sets.js?v="]'), 'Set: visar Laddar och hämtar sets.js');
 
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? fails + ' FEL' : 'ALLT OK'); process.exit(fails ? 1 : 0);

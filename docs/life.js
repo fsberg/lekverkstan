@@ -340,14 +340,30 @@ function viewLife(code) {
     const pick = k => last.uids ? (last.uids[k] === '' && last.names?.[k] ? 'guest' : last.uids[k] || '') : (k === 0 ? S.profile.id : '');
     const names = () => {
       const n = +$('#lN').value;
-      $('#lNames').innerHTML = users ? `${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}<option value="guest" ${pick(k) === 'guest' ? 'selected' : ''}>+ Gäst utan konto</option></select>
-          <input type="text" data-pg="${k}" maxlength="20" placeholder="Gästens namn" value="${esc(pick(k) === 'guest' ? last.names?.[k] || '' : '')}" style="width:100%;margin-top:.3rem" ${pick(k) === 'guest' ? '' : 'hidden'}></p>`).join('')}
+      $('#lNames').innerHTML = users ? `<p class="small muted nohelp" style="margin:.2rem 0">Tryck på spelarna i den ordning ni sitter.</p><div class="pchips" id="lChips"></div>${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}<option value="guest" ${pick(k) === 'guest' ? 'selected' : ''}>+ Gäst utan konto</option></select>
+          <input type="text" data-pg="${k}" maxlength="20" placeholder="Gästens namn (plats ${k + 1})" value="${esc(pick(k) === 'guest' ? last.names?.[k] || '' : '')}" style="width:100%;margin-top:.3rem" ${pick(k) === 'guest' ? '' : 'hidden'}></p>`).join('')}
         ${S.profile.name ? '' : '<p class="small" style="color:var(--bad)">Skriv ditt namn under <a href="#/profil">Profil</a> först.</p>'}
         <p class="muted small">Välj kompisar med konto, så loggas matchen hos alla. Spelar någon utan konto, välj <b>Gäst utan konto</b>.</p>`
         : Array.from({ length: n }, (_, i) => `<p><input type="text" data-pn="${i}" maxlength="20" placeholder="Spelare ${i + 1}" value="${esc(last.names[i] || '')}" style="width:100%"></p>`).join('');
     };
-    names(); $('#lN').onchange = names;
-    $('#lNames').onchange = e => { const k = e.target.dataset?.pu; if (k == null) return; const g = $(`[data-pg="${k}"]`); if (g) { g.hidden = e.target.value !== 'guest'; if (!g.hidden) g.focus(); } };
+    // spelarna som knappar: tryck i den ordning ni sitter, tryck igen för att ta bort
+    const chips = () => {
+      const box = $('#lChips'); if (!box) return;
+      const sel = $$('[data-pu]').map(x => x.value);
+      box.innerHTML = users.map(u => { const k = sel.indexOf(u.id); return `<button type="button" class="pchip ${k >= 0 ? 'on' : ''}" data-pc="${u.id}">${k >= 0 ? `<span class="seat">${k + 1}</span>` : ''}${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</button>`; }).join('')
+        + `<button type="button" class="pchip guest" data-pc="guest">+ Gäst</button>`;
+    };
+    const setSeat = (k, v) => { const s = $(`[data-pu="${k}"]`); s.value = v; const g = $(`[data-pg="${k}"]`); if (g) { g.hidden = v !== 'guest'; if (!g.hidden) g.focus(); } };
+    names(); chips(); $('#lN').onchange = () => { names(); chips(); };
+    $('#lNames').onchange = e => { const k = e.target.dataset?.pu; if (k == null) return; setSeat(k, e.target.value); chips(); };
+    $('#lNames').onclick = e => {
+      const b = e.target.closest('[data-pc]'); if (!b) return;
+      const sel = $$('[data-pu]').map(x => x.value), id = b.dataset.pc;
+      const at = id === 'guest' ? -1 : sel.indexOf(id);
+      if (at >= 0) setSeat(at, '');
+      else { const free = sel.indexOf(''); if (free < 0) return toast('Alla platser är fyllda – öka antalet spelare eller tryck bort någon'); setSeat(free, id); }
+      chips();
+    };
     $('#lDeck').onchange = e => { const d = S.decks.find(x => x.id === e.target.value); if (d) $('#lL').value = d.format === 'modern' ? '20' : '40'; };
     if ($('#lJoin')) $('#lJoin').onclick = () => { const c = $('#lCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) location.hash = '#/liv/' + c; else toast('Koden är 6 tecken'); };
     $('#lGo').onclick = () => {
