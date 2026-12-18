@@ -1770,8 +1770,9 @@ function tabBuy(deck, tab) {
   // det som är beställt räknas inte som "att köpa"
   for (const m of miss) { const o = ordOf(deck, m.name); m.ordered = o ? Math.min(o.q, m.missing) : 0; m.toBuy = m.missing - m.ordered; }
   const buyList = miss.filter(m => m.toBuy > 0), ordList = miss.filter(m => m.ordered > 0);
-  let wantsAll = false;
-  try { wantsAll = localStorage.getItem('lv-wants-all') === '1'; } catch {}
+  // Cardmarket-listan tar med allt som är kvar att köpa, om man inte väljer bort butikskorten
+  let wantsAll = true;
+  try { wantsAll = localStorage.getItem('lv-wants-shop') !== '1'; } catch {}
   const pickOffer = bestOffer;
   // En svensk butik räknas bara som köpställe om priset är rimligt jämfört med billigaste versionen på Cardmarket.
   // Svenska butiker ligger ca 30 % över; är butiken mycket dyrare (t.ex. bara en dyr specialversion i lager) går kortet till Cardmarket-listan.
@@ -1827,7 +1828,7 @@ function tabBuy(deck, tab) {
         <div class="card"><h2>Sammanställning</h2>
           ${checked ? `<p>I svenska butiker: ${alaraCount} kort för <b>${kr(alaraTotal)}</b> (billigaste ej-foil i lager, exkl. frakt).</p>
             ${Object.keys(perShop).length ? `<ul class="small shop-sum">${Object.entries(perShop).sort((a, b) => b[1].n - a[1].n).map(([s, p]) => `<li><b>${esc(s)}</b>: ${p.n} kort, ${kr(p.kr)}</li>`).join('')}</ul>` : ''}
-            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.missing, 0)}</b> kort${dearCount ? `, varav ${dearCount} som butikerna har men mycket dyrare än billigaste versionen` : ''}.</p>`
+            <p>Kvar att leta på Cardmarket och Svenska Magic: <b>${rest.reduce((a, m) => a + m.toBuy, 0)}</b> kort${dearCount ? `, varav ${dearCount} som butikerna har men mycket dyrare än billigaste versionen` : ''}.</p>`
             : '<p class="muted">Tryck på "Kolla lagret i butikerna" för priser i kronor från Alara, Manatorsk, Dragon\'s Lair och Mythic Market. Det tar ungefär en sekund per kort.</p>'}
           ${checked < miss.length && checked ? `<p class="small warn">${miss.length - checked} kort är inte kollade än.</p>` : ''}
           ${ordList.length ? `<p class="small">📦 ${ordList.reduce((a, m) => a + m.ordered, 0)} kort är beställda och räknas inte med ovan.</p>` : ''}
@@ -1847,8 +1848,8 @@ function tabBuy(deck, tab) {
             ${plan.picks.length ? '<button class="btn small" id="bgSel">Markera dessa</button>' : ''}` : ''}
           <p class="muted small">Befälhavaren och det leken har för lite av kommer först. Priset i svensk butik används om det finns, annars ${priceWhat()}.</p></div>
         <div class="card"><h2>Önskelista för Cardmarket</h2>
-          ${checked ? `<div class="seg" id="wantsSeg" style="margin-bottom:.4rem"><button data-w="0" class="${wantsAll ? '' : 'on'}">Utan butikskorten</button><button data-w="1" class="${wantsAll ? 'on' : ''}">Alla kort</button></div>` : ''}
-          <p class="small muted">${checked && !wantsAll ? 'Korten som ingen av de svenska butikerna har i lager, eller bara har i en mycket dyrare version.' : 'Alla kort du behöver köpa'}${ordList.length ? ', utom de som redan är beställda' : ''}. ${checked && !wantsAll ? 'Välj "Alla kort" om du vill jämföra priserna på Cardmarket.' : ''}</p>
+          ${checked ? `<div class="seg" id="wantsSeg" style="margin-bottom:.4rem"><button data-w="1" class="${wantsAll ? 'on' : ''}">Alla kort kvar att köpa</button><button data-w="0" class="${wantsAll ? '' : 'on'}">Utan butikskorten</button></div>` : ''}
+          <p class="small muted">${checked && !wantsAll ? 'Bara korten som ingen av de svenska butikerna har i lager, eller bara har i en mycket dyrare version.' : `Alla ${buyList.reduce((a, m) => a + m.toBuy, 0)} kort du har kvar att köpa`}${ordList.length ? ', utom de som redan är beställda' : ''}.</p>
           <textarea id="wants" readonly style="min-height:160px">${esc(wants)}</textarea>
           <div class="row"><button class="btn small" id="copyWants">Kopiera</button><a class="btn small" href="https://www.cardmarket.com/en/Magic/Wants" target="_blank" rel="noopener">Öppna Cardmarket Wants</a></div>
           <ol class="steps small">
@@ -1865,7 +1866,7 @@ function tabBuy(deck, tab) {
     </div>` : '<div class="card empty"><b>Du har alla kort i den här leken!</b><br>Inget att köpa.</div>';
   if (!miss.length) return;
   $('#copyWants').onclick = () => navigator.clipboard.writeText($('#wants').value).then(() => toast('Kopierat'));
-  if ($('#wantsSeg')) $('#wantsSeg').onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; try { localStorage.setItem('lv-wants-all', b.dataset.w); } catch {} render(); };
+  if ($('#wantsSeg')) $('#wantsSeg').onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; try { localStorage.setItem('lv-wants-shop', b.dataset.w === '1' ? '0' : '1'); } catch {} render(); };
   $('#ordSel').onclick = () => orderModal(deck, miss.filter(m => sel.has(m.name) && m.toBuy > 0).map(m => m.name), miss);
   tab.addEventListener('change', e => {
     if (e.target.id === 'selAll') { if (e.target.checked) miss.forEach(m => sel.add(m.name)); else sel.clear(); return render(); }

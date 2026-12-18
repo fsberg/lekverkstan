@@ -133,6 +133,8 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   w.S.alara.Thallid = { offers: [{ price: 14, foil: false, url: 'https://y', condition: 'NM', title: 'Thallid' }] };
   w.location.hash = '#/lek/d1'; await waitFor(() => $('.tabs'));
   w.S.tab = 'kop'; w.render(); await waitFor(() => $('#wants'));
+  ok(/Bolt/.test($('#wants').value) && /Thallid/.test($('#wants').value), 'som standard: alla kort kvar att köpa på Cardmarket-listan');
+  $('#wantsSeg [data-w="0"]').click(); await sleep(30);
   ok(/Bolt/.test($('#wants').value) && !/Thallid/.test($('#wants').value), 'dyr Alara-version (Bolt) på Cardmarket-listan, rimlig (Thallid) hos Alara');
   ok(/Dyrt/.test($('#app').textContent) && /mycket dyrare/.test($('#app').textContent), 'markeras som dyrt');
   ok(!/group=1/.test($('#app').innerHTML), 'Svenska Magic-länken visar alla versioner');
