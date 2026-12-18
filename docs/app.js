@@ -624,12 +624,24 @@ function tidyHelp(root) {
       b.onclick = () => { p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); };
       p.hidden = true; h.appendChild(b); continue;
     }
+    // flera förklaringar i rad hamnar bakom samma ⓘ
+    const prev = p.previousElementSibling;
+    if (prev && prev.matches('details.help')) { prev.appendChild(p); continue; }
     const d = document.createElement('details'); d.className = 'help';
     d.innerHTML = '<summary>ⓘ Så fungerar det</summary>';
     p.replaceWith(d); d.appendChild(p);
   }
 }
-new MutationObserver(() => { cancelAnimationFrame(tidyHelp.raf); tidyHelp.raf = requestAnimationFrame(() => tidyHelp($('#app'))); }).observe($('#app'), { childList: true, subtree: true });
+// visar att flikar och tabeller fortsätter åt höger
+function markOverflow(root) {
+  for (const el of (root || document).querySelectorAll('.tabs, .table-scroll')) {
+    const upd = () => el.classList.toggle('ovf', el.scrollWidth - el.clientWidth > 4 && el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    if (!el.dataset.ovf) { el.dataset.ovf = '1'; el.addEventListener('scroll', upd, { passive: true }); }
+    upd();
+  }
+}
+addEventListener('resize', () => markOverflow());
+new MutationObserver(() => { cancelAnimationFrame(tidyHelp.raf); tidyHelp.raf = requestAnimationFrame(() => { tidyHelp($('#app')); markOverflow($('#app')); }); }).observe($('#app'), { childList: true, subtree: true });
 
 // profilknappen visar initialen när namnet finns
 function updateProfBtn() {
@@ -2553,7 +2565,7 @@ function viewExplore(sub) {
         <td class="small muted">${need[t.name.toLowerCase()] ? esc([...need[t.name.toLowerCase()]].join(', ')) : ''}</td>
         ${S.v4 ? `<td>${b ? `<span class="pill ${b.status === 'accepted' ? 'good' : ''}">${BOOK_SV[b.status]}</span>` : `<button class="btn small" data-book="${i}">Boka</button>`}</td>` : ''}</tr>`;
       }).join('')}</tbody></table></div>`
-      : `<p class="muted">${S.trades.length ? 'Inga träffar med de filtren.' : 'Ingen har markerat kort till byte än.'}</p>`}
+      : `<p class="muted">${S.trades.length ? 'Inga träffar med de filtren. Prova att bocka ur rutan ovan eller sudda sökningen.' : 'Ingen i spelgruppen har markerat kort till byte än. Markera dina egna under Samling → Till byte.'}</p>`}
     <p class="muted small">Priset är ungefärligt för billigaste versionen, ✦ betyder att ägaren har foil. ${S.v4 ? 'Boka ett kort så ser ägaren det under Bokningar och kan svara. ' : ''}Du har ${mine} olika kort markerade till byte. Markera dina under <a href="#/samling">Samling</a>, och sätt ditt namn under <a href="#/profil">Profil</a> så att andra ser vem du är.</p></div>`;
   $('#onlyNeed').onchange = e => { opt.onlyNeed = e.target.checked; render(); };
   $('#tq').oninput = e => { opt.q = e.target.value; clearTimeout(viewExplore.t); viewExplore.t = setTimeout(() => { render(); const i = $('#tq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
@@ -3320,7 +3332,7 @@ function viewAnalysis(sel) {
 
 // ---------- önskelista med bevakning ----------
 // billigaste engelska ej-foil, annars billigaste engelska, annars billigaste
-const bestOffer = r => r && (r.offers.find(o => !o.foil && !o.lang) || r.offers.find(o => !o.lang) || r.offers[0]);
+const bestOffer = r => r && r.offers && (r.offers.find(o => !o.foil && !o.lang) || r.offers.find(o => !o.lang) || r.offers[0]);
 async function saveWish(w) {
   const row = await api('/api/wishlist', { method: 'PUT', body: w });
   const i = S.wishlist.findIndex(x => x.name === row.name);
@@ -4566,7 +4578,7 @@ function tabEvents(el) {
 // Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('kompisar');
-  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }).catch(() => { S.groups = []; render(); }); return; }
+  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<p class="muted small">Laddar spelgrupper…</p>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }, () => { S.groups = []; render(); }); return; }
   if (S.v11 && !S.groups.length) {
     $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}
       <div class="card" style="margin-top:1rem"><h2>Spela med kompisarna</h2>

@@ -64,7 +64,7 @@ const RULES_SV = {
     </tbody></table>
     <p class="small muted"><b>Snabb mana</b> (game changers i kategorin "Permanent Fast Mana"): Ancient Tomb, Chrome Mox, Gaea's Cradle, Gemstone Caverns, Grim Monolith, Lion's Eye Diamond, Mana Vault, Mishra's Workshop, Mox Amber, Mox Diamond, Mox Opal, Serra's Sanctum. Sol Ring räknas inte – "varje Commander-lek får en Sol Ring".</p>
     <p class="small muted"><b>Extra turer:</b> frågan är om du tänker ta mer än en extra tur. Ett Time Warp går bra, två sådana kort (eller ett plus mycket återanvändning) gör det inte.</p>
-    <p class="small muted">Manakeep uppskattar bracket under Lista → Kontroll i varje Commander-lek.</p>`,
+    <p class="small muted">Manakeep uppskattar bracket i rutan Kontroll under fliken Lista i varje Commander-lek.</p>`,
 };
 // vanliga nyckelord: engelska namnet (som på korten) och en kort förklaring
 const KEYWORDS = [

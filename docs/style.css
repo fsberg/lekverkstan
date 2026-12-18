@@ -1015,3 +1015,22 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .seg a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 details.glog > summary { cursor: pointer; padding: .2rem 0; }
 details.glog[open] > summary { margin-bottom: .6rem; }
+
+/* ---------- UX-genomgång 2026-12-18 ---------- */
+/* märken i menyn ska inte klistras ihop med texten */
+#mainNav a .badge { margin-left: .3rem; vertical-align: 1px; }
+/* i bottenmenyn sitter märket på ikonen i stället för under texten */
+.bottom-nav a { position: relative; }
+.bottom-nav .badge { position: absolute; top: .15rem; left: calc(50% + .35rem); font-size: .62rem; min-width: 1.05rem; line-height: 1.05rem; padding: 0 .25rem; }
+/* flikar och tabeller som går att skrolla i sidled tonar ut i kanten */
+.tabs.ovf, .table-scroll.ovf { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+.tabs { scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+/* större tryckytor på telefonen (minst ca 40 px) */
+@media (max-width: 720px) {
+  .icon-btn { min-width: 2.25rem; min-height: 2.25rem; }
+  .btn.small { min-height: 2.25rem; }
+  .seg button, .seg a { min-height: 2.25rem; }
+  details.help > summary, .ihelp { min-height: 2rem; display: inline-flex; align-items: center; }
+  #col input[data-qty], #col input[data-trade] { width: 3.3rem !important; }
+}

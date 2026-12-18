@@ -332,31 +332,35 @@ function viewLife(code) {
       <div id="lNames"></div>
       <p><label class="small">Min lek (för spelloggen)<br><select id="lDeck" style="width:100%"><option value="">Logga inte matchen</option>${S.decks.map(d => `<option value="${d.id}" ${d.id === last.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label></p>
       ${window.LV_CHANNEL ? `<p><label class="small"><input type="checkbox" id="lShare" ${last.share ? 'checked' : ''}> Dela räknaren – alla vid bordet ser och ändrar den i sina egna telefoner</label></p>` : ''}
-      <p class="row"><span class="spacer"></span><button class="btn primary" id="lGo">Starta</button></p>
+      <p><button class="btn primary big" id="lGo" style="width:100%">▶ Starta</button></p>
       ${window.LV_CHANNEL ? `<h3>Gå med i någon annans räknare</h3><div class="row"><input type="text" id="lCode" maxlength="6" placeholder="Kod, t.ex. K7Q2XM" style="text-transform:uppercase;width:9rem"><button class="btn" id="lJoin">Gå med</button></div>` : ''}
       <p class="muted small">Skärmen hålls tänd medan räknaren är öppen. Tryck på ⋯ för gift, befälhavarskada, monark, räknare och tokens. Allt sparas i telefonen om sidan laddas om.</p></div>${side}</div>`;
     // inloggad: spelarna väljs bland användarna, så att matchen loggas hos alla
     const users = useUsers() ? [...S.users.filter(u => u.id !== S.profile.id), { id: S.profile.id, name: S.profile.name || 'Jag' }].sort((a, b) => a.name.localeCompare(b.name, 'sv')) : null;
-    const pick = k => last.uids?.[k] ?? (k === 0 ? S.profile.id : '');
+    const pick = k => last.uids ? (last.uids[k] === '' && last.names?.[k] ? 'guest' : last.uids[k] || '') : (k === 0 ? S.profile.id : '');
     const names = () => {
       const n = +$('#lN').value;
-      $('#lNames').innerHTML = users ? `${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}</select></p>`).join('')}
+      $('#lNames').innerHTML = users ? `${Array.from({ length: n }, (_, k) => `<p><select data-pu="${k}" style="width:100%"><option value="">Välj spelare ${k + 1}…</option>${users.map(u => `<option value="${u.id}" ${pick(k) === u.id ? 'selected' : ''}>${esc(u.name)}${u.id === S.profile.id ? ' (du)' : ''}</option>`).join('')}<option value="guest" ${pick(k) === 'guest' ? 'selected' : ''}>+ Gäst utan konto</option></select>
+          <input type="text" data-pg="${k}" maxlength="20" placeholder="Gästens namn" value="${esc(pick(k) === 'guest' ? last.names?.[k] || '' : '')}" style="width:100%;margin-top:.3rem" ${pick(k) === 'guest' ? '' : 'hidden'}></p>`).join('')}
         ${S.profile.name ? '' : '<p class="small" style="color:var(--bad)">Skriv ditt namn under <a href="#/profil">Profil</a> först.</p>'}
-        <p class="muted small">Bara de som har ett konto med namn i Manakeep går att välja. Matchen loggas hos alla, och var och en väljer sin lek i spelloggen efteråt.</p>`
+        <p class="muted small">Välj kompisar med konto, så loggas matchen hos alla. Spelar någon utan konto, välj <b>Gäst utan konto</b>.</p>`
         : Array.from({ length: n }, (_, i) => `<p><input type="text" data-pn="${i}" maxlength="20" placeholder="Spelare ${i + 1}" value="${esc(last.names[i] || '')}" style="width:100%"></p>`).join('');
     };
     names(); $('#lN').onchange = names;
+    $('#lNames').onchange = e => { const k = e.target.dataset?.pu; if (k == null) return; const g = $(`[data-pg="${k}"]`); if (g) { g.hidden = e.target.value !== 'guest'; if (!g.hidden) g.focus(); } };
     $('#lDeck').onchange = e => { const d = S.decks.find(x => x.id === e.target.value); if (d) $('#lL').value = d.format === 'modern' ? '20' : '40'; };
     if ($('#lJoin')) $('#lJoin').onclick = () => { const c = $('#lCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) location.hash = '#/liv/' + c; else toast('Koden är 6 tecken'); };
     $('#lGo').onclick = () => {
       const n = +$('#lN').value, life = +$('#lL').value, share = !!$('#lShare')?.checked;
       let nm, uids;
       if (users) {
-        uids = $$('[data-pu]').map(x => x.value);
-        if (uids.some(x => !x)) return toast('Välj alla spelare');
-        if (uids.includes(S.profile.id) && !S.profile.name) return toast('Skriv ditt namn under Profil först');
-        if (new Set(uids).size !== uids.length) return toast('Samma spelare är vald två gånger');
-        nm = uids.map(id => (id === S.profile.id ? S.profile.name : S.users.find(u => u.id === id)?.name || 'Okänd').slice(0, 20));
+        const sel = $$('[data-pu]').map(x => x.value);
+        if (sel.some(x => !x)) return toast('Välj alla spelare');
+        if (sel.includes(S.profile.id) && !S.profile.name) return toast('Skriv ditt namn under Profil först');
+        const real = sel.filter(x => x !== 'guest');
+        if (new Set(real).size !== real.length) return toast('Samma spelare är vald två gånger');
+        nm = sel.map((id, k) => (id === 'guest' ? ($(`[data-pg="${k}"]`)?.value.trim() || `Gäst ${k + 1}`) : id === S.profile.id ? S.profile.name : S.users.find(u => u.id === id)?.name || 'Okänd').slice(0, 20));
+        uids = sel.map(id => (id === 'guest' ? '' : id));
       } else nm = $$('[data-pn]').map((i, k) => i.value.trim() || `Spelare ${k + 1}`);
       lifeState.s = { setup: { n, life, names: nm, uids, deck: $('#lDeck').value, share }, start: Date.now(), players: nm.map((name, k) => ({ name, uid: uids?.[k], life, poison: 0, cmd: {}, ctr: {}, tok: {} })), applied: [], marks: {} };
       const mine = uids ? Math.max(0, uids.indexOf(S.profile.id)) : 0;
