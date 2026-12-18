@@ -2154,6 +2154,12 @@ function viewSettings() {
     ${window.matchMedia?.('(display-mode: standalone)').matches ? '<p class="small good" style="margin:0">Manakeep körs redan som installerad app.</p>'
       : installEvt ? '<p class="small muted">Lägg Manakeep på hemskärmen. Den startar då som en vanlig app och lekarna går att titta på utan nät.</p><button class="btn primary" id="install">Installera</button>'
       : '<p class="small" style="margin:0">På iPhone: tryck på Dela i Safari och välj <b>Lägg till på hemskärmen</b>. På Android: öppna menyn i Chrome och välj <b>Installera app</b>.</p>'}</div>
+    <div class="card"><h2>Om Manakeep</h2>
+      <p class="small muted">Vad som sparas om dig, vilka tjänster appen använder och vem som står bakom.</p>
+      <a class="btn" href="#/om">Om appen och integritet</a>${donateUrl() ? ` <a class="btn" href="${esc(donateUrl())}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
+    ${S.cloud ? `<div class="card"><h2>Radera mitt konto</h2>
+      <p class="small muted">Tar bort ditt konto och allt ditt för gott: lekar, samling, önskelista, utlånat, spellogg, notiser och namn. Grupper du äger går vidare till den som varit med längst. Ladda gärna ner en säkerhetskopia först.</p>
+      <button class="btn danger" id="delMe">Radera mitt konto…</button></div>` : ''}
   </div>`;
   $('#helpAll').onchange = e => { try { localStorage.setItem('lv-help', e.target.checked ? '1' : '0'); } catch {} render(); };
   $('#app').querySelectorAll('#themeSeg, .themes').forEach(g => { g.onclick = e => { const b = e.target.closest('[data-theme-set]'); if (b) { setTheme(b.dataset.themeSet); render(); } }; });
@@ -2173,12 +2179,62 @@ function viewSettings() {
   };
   if ($('#groups')) renderGroups();
   if ($('#pushBox')) renderPush($('#pushBox'));
+  if ($('#delMe')) $('#delMe').onclick = deleteMe;
   if ($('#saveName')) $('#saveName').onclick = async () => {
     const name = $('#dispName').value.trim();
     if (!name) return toast('Skriv ett namn');
     try { await api('/api/profile', { method: 'PUT', body: { name } }); S.profile.name = name; toast('Namnet är sparat'); }
     catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
   };
+}
+
+// ---------- om appen, integritet, Wizards Fan Content Policy ----------
+const donateUrl = () => { const u = String(window.LV_CONFIG?.DONATE_URL || ''); return /^https:\/\/[\w.-]+\/\S*$/.test(u) ? u : ''; };
+const FAN_CONTENT = 'Manakeep is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.';
+
+function viewAbout() {
+  setNav('installningar');
+  const don = donateUrl();
+  $('#app').innerHTML = `<div class="grid about" style="max-width:680px"><h1>Om Manakeep</h1>
+    <div class="card"><h2>Gratis, utan reklam</h2>
+      <p>Manakeep är ett hobbyprojekt för att bygga lekar, hålla koll på samlingen och spela Magic med kompisar. Allt i appen är gratis för alla, och det finns ingen reklam och ingen spårning.</p>
+      ${don ? `<p>Vill du hjälpa till att hålla appen igång går det att ge ett frivilligt bidrag. Du får inget extra för det, allt är fortfarande gratis för alla.</p>
+      <a class="btn primary" href="${esc(don)}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
+    <div class="card"><h2>Det här sparas om dig</h2>
+      <ul class="small">
+        <li><b>Konto:</b> din e-postadress och ett krypterat lösenord, för inloggningen.</li>
+        <li><b>Det du lägger in:</b> lekar, samling, önskelista, utlånat, spellogg, grupper, spelkvällar, bokningar och ditt visningsnamn.</li>
+        <li><b>Notiser:</b> om du slår på dem sparas en adress från din webbläsares notistjänst så att vi kan skicka till den.</li>
+        <li><b>På din enhet:</b> inställningar, tema och sparade kortdata ligger i webbläsarens lagring. Det är inga spårningskakor.</li>
+      </ul>
+      <p class="small">Datan ligger hos <b>Supabase</b> på servrar i Irland (EU). Dina lekar och din samling är privata. Det du själv väljer att dela, som publika lekar, kort till byte, matcher och flödet, syns bara för dem du delar en grupp med. Butikspriserna sparas utan koppling till vem som frågade.</p>
+      <p class="small">Vi säljer aldrig data och lämnar inte ut den till någon. Du kan ladda ner allt ditt som en fil under <a href="#/installningar">Inställningar → Säkerhetskopia</a>${S.cloud ? ' och radera ditt konto och allt ditt under <a href="#/installningar">Inställningar → Radera mitt konto</a>' : ''}.</p></div>
+    <div class="card"><h2>Tjänster appen hämtar från</h2>
+      <p class="small muted">De här tjänsterna får en vanlig webbförfrågan från din webbläsare (och ser alltså din IP-adress), men inget om ditt konto.</p>
+      <ul class="small">
+        <li><b>Scryfall</b> – kortdata, bilder och Cardmarket-priser.</li>
+        <li><b>EDHREC</b> – förslag och statistik för commanders.</li>
+        <li><b>Frankfurter</b> – växelkursen euro till kronor.</li>
+        <li><b>flagcdn</b> – flaggor för kortens språk.</li>
+        <li><b>jsDelivr</b> – laddar textigenkänningen när du skannar kort.</li>
+        <li>Svenska butiker (Alara Games, Manatorsk, Dragon's Lair, Mythic Market) och Commander Spellbook frågas av vår server, inte av din webbläsare.</li>
+      </ul></div>
+    <div class="card"><h2>Wizards of the Coast</h2>
+      <p class="small" lang="en">${FAN_CONTENT}</p>
+      <p class="small muted">Magic: The Gathering, kortnamn, kortbilder och symboler tillhör Wizards of the Coast. Kortdata och bilder kommer från <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>. Manakeep har ingen koppling till Wizards, Scryfall eller butikerna.</p></div>
+  </div>`;
+}
+
+async function deleteMe() {
+  const mail = S.profile.email || '';
+  const typed = prompt(`Det här raderar ditt konto och allt ditt för gott och går inte att ångra.\n\nSkriv din e-postadress (${mail}) för att bekräfta:`);
+  if (typed == null) return;
+  if (typed.trim().toLowerCase() !== mail.toLowerCase()) return toast('E-postadressen stämde inte. Inget är raderat.', 4000);
+  try { await api('/api/account', { method: 'DELETE' }); }
+  catch (e) { return toast('Kunde inte radera kontot: ' + e.message, 5000); }
+  try { Object.keys(localStorage).filter(k => k.startsWith('lv-')).forEach(k => localStorage.removeItem(k)); } catch {}
+  alert('Ditt konto och allt ditt är raderat. Tack för att du använde Manakeep!');
+  location.hash = '#/'; location.reload();
 }
 
 // ---------- grupper (v11): andras saker syns bara för den som delar en grupp med dem ----------
@@ -4559,6 +4615,7 @@ function render() {
   else if (h.startsWith('/quiz')) viewQuiz();
   else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) { const code = m[1] || ''; lazyView('sets', () => typeof viewSets === 'function', () => viewSets(code), 'set'); }
   else if (h.startsWith('/installningar')) viewSettings();
+  else if (h.startsWith('/om')) viewAbout();
   else viewDecks();
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);
   render.last = h;

@@ -137,6 +137,7 @@
           <p><input type="email" name="email" placeholder="E-post" autocomplete="email" required style="width:100%"></p>
           <p><input type="password" name="pw" placeholder="Lösenord" autocomplete="current-password" required minlength="8" style="width:100%"></p>
           <p class="up-only" hidden><input type="text" name="invite" placeholder="Inbjudnings- eller gruppkod" style="width:100%;text-transform:uppercase"></p>
+          <p class="up-only small muted" hidden>Vi sparar din e-post för inloggningen och det du lägger in i appen, på servrar i EU. Inget säljs eller delas, och du kan radera kontot när du vill under Inställningar.</p>
           <p class="msg small" hidden></p>
           <p><button class="btn primary" style="width:100%" type="submit">Logga in</button></p>
           <p class="small" style="text-align:center"><a href="#" data-forgot>Glömt lösenordet?</a></p>
@@ -150,7 +151,7 @@
     el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
       mode = b.dataset.m;
       el.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
-      el.querySelector('.up-only').hidden = mode !== 'up';
+      el.querySelectorAll('.up-only').forEach(x => { x.hidden = mode !== 'up'; });
       f.invite.required = mode === 'up';
       f.pw.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
       f.querySelector('[type=submit]').textContent = mode === 'up' ? 'Skapa konto' : 'Logga in';
@@ -310,6 +311,13 @@
         cloud: true,
         settings: { svenskaMagicUrl: ls.get('lv-sm-url', SM_DEFAULT) },
       };
+    }
+    if (p === '/api/account' && m === 'DELETE') {
+      const r = await sb.rpc('lv_delete_me');
+      if (r.error && /lv_delete_me|function|schema cache/i.test(r.error.message)) throw new Error('funktionen är inte på plats i databasen än (v18)');
+      fail(r.error);
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+      return {};
     }
     if (p === '/api/profile' && m === 'PUT') {
       const name = String(body.name || '').trim().slice(0, 40);
