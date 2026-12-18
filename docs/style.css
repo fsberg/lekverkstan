@@ -1208,3 +1208,9 @@ input[type=date], input[type=time], input[type=datetime-local] { color: var(--te
   .cols-2 { grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr); }
 }
 .bd-cmds { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+
+/* Modern-metan */
+.mt-list .q { width: 1.2rem; flex: none; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mt-list li.have .nm { color: var(--text-2); }
+.bd-make .btn { flex: none; }
+@media (max-width: 600px) { .bd-make { flex-wrap: wrap; } .bd-make #bdWish { width: 100%; } }

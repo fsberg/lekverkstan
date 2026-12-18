@@ -1321,12 +1321,13 @@ function tabImprove(deck, tab) {
       // det som behöver göras först, det som redan är bra bakom en rad
       return gaps.filter(g => g.state !== 'ok').map(gapHtml).join('') + (okG.length ? `<details class="gap-ok"${bad ? '' : ' open'}><summary>✅ ${okG.length} ${okG.length === 1 ? 'sak är' : 'saker är'} bra</summary>${okG.map(gapHtml).join('')}</details>` : ''); })()}
     </div>
-    <div class="card" id="upPlan"><h2>Uppgraderingsplan</h2>${deck.format === 'commander' ? skel('Hämtar från EDHREC…', 4) : '<p class="muted small">Planen bygger på EDHREC och finns bara för Commander-lekar.</p>'}</div>
+    <div class="card" id="upPlan"><h2>Uppgraderingsplan</h2>${deck.format === 'commander' ? skel('Hämtar från EDHREC…', 4) : deck.format === 'modern' ? skel('Hämtar Modern-metan…', 4) : '<p class="muted small">Planen finns för Commander (EDHREC) och Modern (turneringsmetan).</p>'}</div>
   </div>`;
   tab.addEventListener('click', async e => {
     const a = e.target.closest('[data-gadd]'); if (a) { await addToDeck(deck, a.dataset.gadd); return; }
   });
   if (deck.format === 'commander') drawPlan(deck, $('#upPlan', tab));
+  else if (deck.format === 'modern') drawMetaPlan(deck, $('#upPlan', tab));
 }
 
 // --- Provspela: spela själv och räkna på 1 000 matcher utan motståndare ---
@@ -4101,6 +4102,153 @@ function poolHtml(p, st) {
       return `<li class="${on ? 'in' : ''}"><button class="pool-tog" data-ptog="${esc(n)}" aria-pressed="${on}" aria-label="${on ? 'Ta bort ur förslaget' : 'Ta med i förslaget'}">${on ? '✓' : '+'}</button><span data-popen="${esc(n)}" data-img="${esc(ownImg(n))}">${esc(n)}</span>${dks.length ? ` <span class="muted small">i ${esc(dks.join(', '))}</span>` : ''}<span class="spacer"></span>${incl(n) ? `<span class="small ${incl(n) >= 30 ? 'good' : 'muted'}">${incl(n)} %</span>` : ''}</li>`;
     }).join('')}</ul></section>`).join('') || '<p class="muted">Inga kort i samlingen passar.</p>'}</div></div>`;
 }
+// ---------- Modern-metan ----------
+// docs/data/modern-meta.json skrivs varje måndag av GitHub Actions (scripts/modern-meta.mjs) från MTGTop8.
+// Varje arketyp har main/side: [namn, snittantal, andel av listorna].
+async function modernMeta() {
+  if (S.modernMeta) return S.modernMeta;
+  const r = await fetch('data/modern-meta.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('Kunde inte hämta Modern-metan');
+  const m = await r.json();
+  if (!Array.isArray(m.archetypes)) throw new Error('Modern-metan saknas');
+  return (S.modernMeta = m);
+}
+const faceKey = n => String(n || '').split(' // ')[0].toLowerCase();
+// samlingens namn per framsida, så att "Fable of the Mirror-Breaker" hittar kortet hur det än är skrivet
+const colIndex = () => { const o = {}; for (const n of Object.keys(S.collection)) o[faceKey(n)] = n; return o; };
+// en typisk lista: kort i minst hälften av listorna med snittantal, fylld eller kapad till rätt storlek
+function metaList(a, key = 'main', size = 60) {
+  const rows = a[key] || [], out = [];
+  let n = 0;
+  for (const [name, avg, frac] of rows) if (frac >= .5) { const q = Math.max(1, Math.round(avg)); out.push([name, q]); n += q; }
+  for (const [name, avg, frac] of rows) { if (n >= size) break; if (frac >= .5) continue; const q = Math.min(size - n, Math.max(1, Math.round(avg))); out.push([name, q]); n += q; }
+  for (let i = out.length - 1; n > size && i >= 0; i--) { const d = Math.min(out[i][1] - 1, n - size); out[i][1] -= d; n -= d; }
+  while (n > size && out.length) { n -= out.pop()[1]; }
+  return out;
+}
+// hur mycket av en lista man har lediga (basländer räknas som att man har dem)
+function metaFit(list, idx = colIndex()) {
+  let have = 0, total = 0, eur = 0, priced = true, haveNB = 0;
+  const rows = list.map(([name, q]) => {
+    const key = idx[faceKey(name)], basic = BASICS.has(name);
+    const h = basic ? q : Math.min(q, key ? free(key) : 0), need = q - h, c = S.cards[key || name];
+    if (need) { if (c?.eur != null) eur += c.eur * need; else priced = false; }
+    have += h; total += q; if (!basic) haveNB += h;
+    return { name: key || name, q, have: h, need, owned: key ? owned(key) : 0 };
+  });
+  return { rows, have, total, need: total - have, eur, priced, haveNB };
+}
+const cropOf = n => (S.cards[n]?.image || '').replace('/normal/', '/art_crop/');
+// lekens ansikte: det mest spelade kortet som inte är ett land
+const metaFace = a => (a.main.find(([n, , f]) => f >= .75 && S.cards[n] && mainType(S.cards[n]) !== 'Land') || a.main.find(([n]) => S.cards[n] && mainType(S.cards[n]) !== 'Land') || a.main[0])[0];
+const fmtSeg = st => `<div class="seg" id="bdFmt" role="group" aria-label="Format" style="margin:.2rem 0 .8rem"><button data-fmt="commander" class="${st.fmt !== 'modern' ? 'on' : ''}">Commander</button><button data-fmt="modern" class="${st.fmt === 'modern' ? 'on' : ''}">Modern</button></div>`;
+function bindFmt(st) { $('#bdFmt').onclick = e => { const b = e.target.closest('[data-fmt]'); if (b && st.fmt !== b.dataset.fmt) { st.fmt = b.dataset.fmt; render(); } }; }
+
+function viewBuildModern(st) {
+  const head = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}`;
+  const m = S.modernMeta;
+  if (!m || st.mLoading) {
+    $('#app').innerHTML = head + (st.mErr ? `<div class="card empty">${esc(st.mErr)}</div>` : `<div class="card bd-step"><h2><span class="step">1</span> Välj lek ur metan</h2>${skel('Hämtar Modern-metan…', 6)}</div>`);
+    bindFmt(st);
+    if (!st.mLoading && !st.mErr) {
+      st.mLoading = true;
+      modernMeta().then(mm => ensureCards([...new Set(mm.archetypes.flatMap(a => [...a.main, ...a.side].map(r => r[0])))].filter(n => !BASICS.has(n))).catch(() => {}))
+        .catch(e => { st.mErr = e.message; }).finally(() => { st.mLoading = false; if (location.hash.startsWith('#/bygg')) render(); });
+    }
+    return;
+  }
+  const idx = colIndex();
+  const all = m.archetypes.map(a => { const main = metaList(a, 'main', 60), side = metaList(a, 'side', 15); return { a, main, side, fit: metaFit(main, idx), sfit: metaFit(side, idx) }; });
+  const sorted = all.slice().sort(st.mSort === 'meta' ? (x, y) => y.a.share - x.a.share : (x, y) => y.fit.haveNB - x.fit.haveNB || x.fit.eur - y.fit.eur);
+  const cur = all.find(x => x.a.name === st.arch);
+  const price = f => f.need && f.eur ? `${f.priced ? '' : 'minst '}${krE(f.eur)}` : '';
+  const GROUP_SV = { AGGRO: 'Aggro', CONTROL: 'Kontroll', COMBO: 'Kombo' };
+  const row = r => `<li class="${r.need ? '' : 'have'}"><span class="q">${r.q}</span><span class="nm" data-popen="${esc(r.name)}" data-img="${esc(r.have ? ownImg(r.name) : S.cards[r.name]?.image || scryImg(r.name))}">${esc(r.name)}</span><span class="spacer"></span>${r.need ? `<span class="small ${r.have ? 'warn' : 'muted'}">${r.have ? `har ${r.have}, ` : ''}saknar ${r.need}${S.cards[r.name]?.eur != null ? ' · ' + krE(S.cards[r.name].eur * r.need) : ''}</span>` : '<span class="small good">✓ har</span>'}</li>`;
+  const byType = rows => { const g = {}; for (const r of rows) (g[BASICS.has(r.name) ? 'Land' : mainType(S.cards[r.name])] ||= []).push(r);
+    return [...TYPE_ORDER, 'Other'].filter(t => g[t]).map(t => `<h4>${esc(TYPE_SV[t] || t)} <span class="muted">${g[t].reduce((s, r) => s + r.q, 0)}</span></h4><ul class="bd-list mt-list">${g[t].map(row).join('')}</ul>`).join(''); };
+  let plan = '';
+  if (cur) {
+    const inList = new Set(cur.main.map(r => faceKey(r[0]))), flex = cur.a.main.filter(([n, , f]) => !inList.has(faceKey(n)) && f >= .25);
+    const f = cur.fit;
+    plan = `<div class="card bd-step bd-plan" id="bdPlan">
+      ${cropOf(metaFace(cur.a)) ? `<div class="bd-banner" style="background-image:url('${esc(cropOf(metaFace(cur.a))).replace(/'/g, '%27')}')"><span>${esc(cur.a.name)}</span></div>` : ''}
+      <h2><span class="step">2</span> ${esc(cur.a.name)}</h2>
+      <div class="stats s3"><div class="stat"><b>${f.have} / ${f.total}</b><span>från samlingen</span></div><div class="stat"><b>${f.need}</b><span>att skaffa${price(f) ? ' · ' + price(f) : ''}</span></div><div class="stat"><b>${cur.a.share} %</b><span>av metan</span></div></div>
+      <p class="small muted">En typisk lista, sammanställd av ${cur.a.lists} lekar från turneringar de ${esc(m.period)}. <a href="${esc(cur.a.url)}" target="_blank" rel="noopener">Se listorna på MTGTop8</a></p>
+      <details class="bd-cards" ${st.openCards !== false ? 'open' : ''}><summary><b>Huvudleken</b> <span class="muted small">60 kort</span></summary>${byType(f.rows)}</details>
+      <details class="bd-cards"><summary><b>Sidoleken</b> <span class="muted small">${cur.sfit.total} kort · har ${cur.sfit.have}${price(cur.sfit) ? ` · saknas för ${price(cur.sfit)}` : ''}</span></summary><ul class="bd-list mt-list">${cur.sfit.rows.map(row).join('')}</ul></details>
+      ${flex.length ? `<details class="bd-cards"><summary><b>Flexplatser</b> <span class="muted small">kort som en del listor spelar</span></summary><ul class="bd-list mt-list">${flex.map(([n, avg, fr]) => { const k = idx[faceKey(n)]; return `<li><span class="nm" data-popen="${esc(k || n)}">${esc(k || n)}</span><span class="spacer"></span><span class="small muted">${Math.round(fr * 100)} % av listorna${k && free(k) ? ' · <span class="good">du har</span>' : ''}</span></li>`; }).join('')}</ul></details>` : ''}
+      <label class="chk small"><input type="checkbox" id="bdSide" ${st.noSide ? '' : 'checked'}> Ta med sidoleken</label>
+      <div class="bd-make"><input type="text" id="bdName" maxlength="80" value="${esc(st.name || cur.a.name)}" aria-label="Lekens namn"><button class="btn primary" id="bdMake">Skapa leken</button>${f.need && S.v3 ? '<button class="btn" id="bdWish">♥ Saknade till önskelistan</button>' : ''}</div>
+    </div>`;
+  }
+  $('#app').innerHTML = `${head}
+    <div class="card bd-step"><div class="row"><h2 style="margin:0"><span class="step">1</span> Välj lek ur metan</h2><span class="spacer"></span>
+      <div class="seg small" id="mtSort"><button data-ms="have" class="${st.mSort !== 'meta' ? 'on' : ''}">Mest jag har</button><button data-ms="meta" class="${st.mSort === 'meta' ? 'on' : ''}">Mest spelad</button></div></div>
+      <p class="small muted">De vanligaste Modern-lekarna på turneringar de ${esc(m.period)}, enligt MTGTop8 (uppdaterat ${esc(m.updated)}). Kort i ihopbyggda lekar räknas inte som lediga.</p>
+      <div class="bd-cmds">${(st.mAll || sorted.length <= 8 ? sorted : sorted.slice(0, 8).concat(cur && sorted.indexOf(cur) >= 8 ? [cur] : [])).map(x => `<button class="bd-cmd ${st.arch === x.a.name ? 'on' : ''}" data-arch="${esc(x.a.name)}">${cropOf(metaFace(x.a)) ? `<span class="bd-art" style="background-image:url('${esc(cropOf(metaFace(x.a))).replace(/'/g, '%27')}')"></span>` : ''}<span class="bd-txt"><b>${esc(x.a.name)}</b><span class="small muted">har ${x.fit.have} av 60${price(x.fit) ? ' · ' + price(x.fit) : ''}</span><span class="small muted">${x.a.share} % av metan · ${GROUP_SV[x.a.group] || ''}</span></span></button>`).join('')}</div>
+      ${!st.mAll && sorted.length > 8 ? `<p style="margin:.6rem 0 0"><button class="btn small" id="mtAll">Visa alla ${sorted.length} lekar</button></p>` : ''}
+    </div>
+    ${plan}`;
+  bindFmt(st);
+  if ($('#mtAll')) $('#mtAll').onclick = () => { st.mAll = true; render(); };
+  $('#mtSort').onclick = e => { const b = e.target.closest('[data-ms]'); if (b) { st.mSort = b.dataset.ms; render(); } };
+  $$('[data-arch]').forEach(b => b.onclick = () => {
+    st.arch = b.dataset.arch; st.name = ''; render();
+    if (matchMedia('(max-width: 900px)').matches) $('#bdPlan')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+  if (!cur) return;
+  $('#bdPlan').onclick = e => { const o = e.target.closest('[data-popen]'); if (o) cardModal(o.dataset.popen); };
+  $('#bdPlan .bd-cards').ontoggle = e => { st.openCards = e.target.open; };
+  $('#bdName').oninput = e => { st.name = e.target.value; };
+  $('#bdSide').onchange = e => { st.noSide = !e.target.checked; };
+  if ($('#bdWish')) $('#bdWish').onclick = async () => {
+    $('#bdWish').disabled = true;
+    const need = [...cur.fit.rows, ...(st.noSide ? [] : cur.sfit.rows)].filter(r => r.need && !BASICS.has(r.name) && !(r.owned >= r.q));
+    try { for (const r of need) await addToWishlist(r.name, r.q, true); toast(`♥ ${need.length} kort på önskelistan`); }
+    catch (err) { toast('Kunde inte spara: ' + err.message, 4000); }
+    $('#bdWish').disabled = false;
+  };
+  $('#bdMake').onclick = async () => {
+    $('#bdMake').disabled = true;
+    try {
+      const d = await api('/api/decks', { method: 'POST', body: { name: $('#bdName').value.trim() || cur.a.name, format: 'modern' } });
+      d.cards = [...cur.fit.rows.map(r => ({ name: r.name, qty: r.q, board: 'main' })), ...(st.noSide ? [] : cur.sfit.rows.map(r => ({ name: r.name, qty: r.q, board: 'side' })))];
+      await api('/api/decks/' + d.id, { method: 'PUT', body: d });
+      S.decks.unshift(d); postActivity('deck', `byggde en ny lek ur samlingen: ${d.name}`, 'deck-' + d.id); viewBuild.st = null;
+      location.hash = '#/lek/' + d.id;
+    } catch (err) { $('#bdMake').disabled = false; toast('Kunde inte skapa: ' + err.message, 4000); }
+  };
+}
+
+// Förbättra-fliken för Modern: jämför leken med den arketyp den liknar mest
+async function drawMetaPlan(deck, box) {
+  let m;
+  try { m = await modernMeta(); } catch (e) { box.innerHTML = `<h2>Jämför med metan</h2><p class="muted small">${esc(e.message)}</p>`; return; }
+  if (!box.isConnected) return;
+  const mine = {};
+  for (const c of deck.cards) if (c.board === 'main') mine[faceKey(c.name)] = (mine[faceKey(c.name)] || 0) + c.qty;
+  const sim = list => { let o = 0, t = 0; for (const [n, q] of list) if (!BASICS.has(n)) { t += q; o += Math.min(q, mine[faceKey(n)] || 0); } return t ? o / t : 0; };
+  const ranked = m.archetypes.map(a => { const list = metaList(a); return { a, list, s: sim(list) }; }).sort((x, y) => y.s - x.s);
+  drawMetaPlan.pick ||= {};
+  const cur = ranked.find(x => x.a.name === drawMetaPlan.pick[deck.id]) || ranked[0];
+  if (!cur) { box.innerHTML = '<h2>Jämför med metan</h2><p class="muted small">Ingen metadata än.</p>'; return; }
+  const want = cur.list.map(([n, q]) => ({ n, q, have: mine[faceKey(n)] || 0 })).filter(r => r.q > r.have && !BASICS.has(r.n));
+  const unk = want.map(r => r.n).filter(n => !S.cards[n] && !S.notFound.has(n));
+  if (unk.length && !drawMetaPlan.loading) { drawMetaPlan.loading = true; ensureCards(unk).catch(() => {}).finally(() => { drawMetaPlan.loading = false; if (box.isConnected) drawMetaPlan(deck, box); }); }
+  const inMeta = new Set(cur.a.main.map(r => faceKey(r[0])));
+  const odd = Object.keys(mine).filter(k => !inMeta.has(k) && !BASICS.has(deck.cards.find(c => faceKey(c.name) === k)?.name)).map(k => deck.cards.find(c => faceKey(c.name) === k).name);
+  const idx = colIndex(), fracOf = n => cur.a.main.find(r => faceKey(r[0]) === faceKey(n))?.[2] || 0;
+  box.innerHTML = `<h2>Jämför med metan</h2>
+    <p class="small">${cur.s >= .3 ? 'Liknar mest' : 'Liknar ingen vanlig lek särskilt mycket. Närmast är'} <b>${esc(cur.a.name)}</b>: ${Math.round(cur.s * 100)} % av korten är desamma. Den är ${cur.a.share} % av metan.</p>
+    <label class="small">Jämför med <select id="mtPick">${ranked.slice(0, 12).map(x => `<option value="${esc(x.a.name)}" ${x === cur ? 'selected' : ''}>${esc(x.a.name)} (${Math.round(x.s * 100)} %)</option>`).join('')}</select></label>
+    ${want.length ? `<h3>Spelas i metan men inte hos dig</h3><table class="small"><tbody>${want.map((r, i) => { const k = idx[faceKey(r.n)], fr = k ? free(k, deck) : 0; return `<tr${i >= 10 && !drawMetaPlan.all ? ' hidden' : ''}><td><span data-img="${esc(S.cards[k || r.n]?.image || scryImg(r.n))}">${esc(r.n)}</span><div class="muted">${r.q} st i ${Math.round(fracOf(r.n) * 100)} % av listorna${r.have ? `, du har ${r.have}` : ''}</div></td><td class="num">${fr ? '<span class="pill good">har</span>' : S.cards[r.n]?.eur != null ? krE(S.cards[r.n].eur * (r.q - r.have)) : ''}</td><td class="num">${fr ? `<button class="btn small" data-gadd="${esc(k)}">+ Lägg till</button>` : ''}</td></tr>`; }).join('')}</tbody></table>${want.length > 10 && !drawMetaPlan.all ? `<button class="btn small" id="mtMore">Visa alla ${want.length}</button>` : ''}` : '<p class="good small">Du har alla kort som listorna brukar spela.</p>'}
+    ${odd.length ? `<h3>Ovanliga val</h3><p class="small muted nohelp">Kort i din lek som ingen av listorna för ${esc(cur.a.name)} spelar: ${odd.map(esc).join(', ')}.</p>` : ''}
+    <p class="small muted nohelp">Från MTGTop8, turneringar de ${esc(m.period)} (uppdaterat ${esc(m.updated)}). <a href="${esc(cur.a.url)}" target="_blank" rel="noopener">Se listorna</a></p>`;
+  if ($('#mtMore', box)) $('#mtMore', box).onclick = () => { drawMetaPlan.all = true; drawMetaPlan(deck, box); };
+  $('#mtPick', box).onchange = e => { drawMetaPlan.pick[deck.id] = e.target.value; drawMetaPlan(deck, box); };
+}
+
 function viewBuild() {
   setNav('lekar');
   const st = viewBuild.st || (viewBuild.st = {});
@@ -4111,6 +4259,7 @@ function viewBuild() {
     ensureCards(names).catch(e => toast(e.message)).finally(() => { viewBuild.loading = false; render(); });
     return;
   }
+  if (st.fmt === 'modern') return viewBuildModern(st);
   // hur många lediga kort i samlingen som passar varje befälhavare (färgidentitet och lagligt i Commander)
   const fitCount = cmd => { const id = S.cards[cmd]?.color_identity || []; return names.filter(n => n !== cmd && !BASICS.has(n) && free(n) > 0 && S.cards[n]?.legalities?.commander === 'legal' && (S.cards[n].color_identity || []).every(x => id.includes(x))).length; };
   const options = names.filter(n => S.cards[n]?.commander_ok && free(n) > 0).map(n => ({ n, fit: fitCount(n) })).sort((a, b) => b.fit - a.fit || a.n.localeCompare(b.n)).map(x => x.n);
@@ -4126,14 +4275,14 @@ function viewBuild() {
     return [...TYPE_ORDER, 'Other'].filter(t => g[t]).map(t => `<h4>${esc(TYPE_SV[t] || t)} <span class="muted">${g[t].length}</span></h4><ul class="bd-list">${g[t].sort((a, b) => a.localeCompare(b)).map(n => cardRow(n, buy)).join('')}</ul>`).join('');
   };
   const own = p ? p.spells.length + p.lands.length : 0, total = p ? 1 + own + p.missing.length + p.nb : 0;
-  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>
-    <p class="muted small" style="margin-top:-.3rem">Välj en befälhavare, så föreslår Manakeep en Commander-lek av kort du redan har lediga.</p>
+  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}
+    <p class="muted small">Välj en befälhavare, så föreslår Manakeep en Commander-lek av kort du redan har lediga.</p>
     <div class="card bd-step"><h2><span class="step">1</span> Välj befälhavare</h2>
       <div class="add-bar" id="bdCmd"></div>
       ${options.length ? `<p class="small muted" style="margin:.6rem 0 .3rem">Befälhavare du har lediga – flest passande kort först:</p>
         <div class="bd-cmds">${options.slice(0, 60).map(n => `<button class="bd-cmd ${st.cmd === n ? 'on' : ''}" data-bcmd="${esc(n)}" title="${fitOf[n]} lediga kort i samlingen passar">${art(n) ? `<span class="bd-art" style="background-image:url('${esc(art(n)).replace(/'/g, '%27')}')"></span>` : ''}<span class="bd-txt"><b>${esc(n)}</b><span class="small muted">${fitOf[n]} kort passar</span></span></button>`).join('')}</div>`
         : '<p class="small muted">Du har ingen ledig befälhavare i samlingen. Sök fram vilken befälhavare som helst ovan – du behöver inte äga den.</p>'}
-      <p class="muted small" style="margin-bottom:0">Kort i ihopbyggda lekar räknas inte som lediga. Bara Commander just nu.</p>
+      <p class="muted small" style="margin-bottom:0">Kort i ihopbyggda lekar räknas inte som lediga.</p>
     </div>
     ${st.busy ? `<div class="card bd-step" id="bdBusy"><h2><span class="step">2</span> Förslaget</h2><p class="muted small">Hämtar populära kort för ${esc(st.cmd || '')} från EDHREC…</p>${skel('Bygger leken…', 6)}</div>` : ''}
     ${p && !st.busy ? `<div class="card bd-step bd-plan" id="bdPlan">
@@ -4153,6 +4302,7 @@ function viewBuild() {
       <div class="bd-make"><input type="text" id="bdName" maxlength="80" value="${esc(st.name || p.cmd)}" aria-label="Lekens namn"><button class="btn primary" id="bdMake">Skapa leken</button></div>
     </div>` : ''}
     ${p && !st.busy ? poolHtml(p, st) : ''}`;
+  bindFmt(st);
   // bygger om förslaget direkt när man ändrar något
   const rebuild = () => { st.plan = buildPlan(st.cmd, st.edh, st); render(); };
   const toggle = n => {
