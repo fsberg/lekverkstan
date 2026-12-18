@@ -978,3 +978,12 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .shop-list { list-style: none; padding: 0; margin: .4rem 0; display: grid; gap: .3rem; }
 .shop-list li { padding: .3rem .5rem; border-radius: 6px; background: var(--surface-2); }
 .shop-sum { margin: .2rem 0 .6rem; padding-left: 1.1rem; }
+
+/* inloggning med Discord/Google och robotkontroll */
+.oauth { display: grid; gap: .5rem; margin: .8rem 0 .2rem; }
+.oauth .btn { width: 100%; justify-content: center; font-weight: 600; }
+.oauth-discord { background: #5865f2; color: #fff; border-color: #5865f2; }
+.oauth-google { background: #fff; color: #1f1f1f; border-color: #dadce0; }
+.or-line { display: flex; align-items: center; gap: .6rem; margin: .6rem 0 0 !important; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.auth-box .ts:not(:empty) { display: flex; justify-content: center; margin: .4rem 0; }

@@ -126,18 +126,52 @@
   }
 
   // ---------- inloggning ----------
-  function authScreen() {
+  // Discord/Google syns när de står i config.js AUTH_PROVIDERS (och är påslagna i Supabase).
+  // Robotkontrollen (Cloudflare Turnstile) används när TURNSTILE_SITEKEY är ifylld.
+  const PROVIDERS = { discord: 'Discord', google: 'Google' };
+  const providers = () => (Array.isArray(C.AUTH_PROVIDERS) ? C.AUTH_PROVIDERS : []).filter(k => PROVIDERS[k]);
+  let tsToken = '', tsId = null;
+  function loadTurnstile(box) {
+    if (!C.TURNSTILE_SITEKEY || !box) return;
+    window.lvTsReady = () => {
+      try {
+        tsId = window.turnstile.render(box, { sitekey: C.TURNSTILE_SITEKEY, language: 'sv', theme: 'auto',
+          callback: t => { tsToken = t; }, 'expired-callback': () => { tsToken = ''; }, 'error-callback': () => { tsToken = ''; } });
+      } catch {}
+    };
+    const sc = document.createElement('script');
+    sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=lvTsReady&render=explicit'; sc.async = true;
+    document.head.appendChild(sc);
+  }
+  const tsReset = () => { tsToken = ''; try { if (tsId != null) window.turnstile.reset(tsId); } catch {} };
+  const captcha = () => (C.TURNSTILE_SITEKEY ? { captchaToken: tsToken } : {});
+  const back = () => location.origin + location.pathname;
+  // fel som Supabase skickar tillbaka i adressen efter Discord/Google
+  function redirectError() {
+    const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.replace(/^#\/?/, ''));
+    const e = q.get('error_description') || h.get('error_description');
+    if (e) history.replaceState(null, '', location.pathname);
+    return e || '';
+  }
+
+  async function authScreen() {
+    let info = { open: false, full: false };
+    try { const r = await sb.rpc('lv_signup_info'); if (!r.error && r.data) info = r.data; } catch {}
+    const prov = providers();
     const el = document.createElement('div');
     el.className = 'auth';
     el.innerHTML = `
       <div class="card auth-box">
         <div class="brand" style="justify-content:center;font-size:1.3rem;margin-bottom:.8rem"><img src="icon-96.png" alt=""> Manakeep</div>
         <div class="tabs" style="margin-top:0"><button data-m="in" class="on">Logga in</button><button data-m="up">Skapa konto</button></div>
+        ${prov.length ? `<div class="oauth">${prov.map(k => `<button type="button" class="btn oauth-${k}" data-oauth="${k}">Fortsätt med ${PROVIDERS[k]}</button>`).join('')}</div>
+        <p class="small muted or-line"><span>eller med e-post</span></p>` : ''}
         <form>
           <p><input type="email" name="email" placeholder="E-post" autocomplete="email" required style="width:100%"></p>
           <p><input type="password" name="pw" placeholder="Lösenord" autocomplete="current-password" required minlength="8" style="width:100%"></p>
-          <p class="up-only" hidden><input type="text" name="invite" placeholder="Inbjudnings- eller gruppkod" style="width:100%;text-transform:uppercase"></p>
+          <p class="up-only" hidden><input type="text" name="invite" placeholder="${info.open ? 'Gruppkod (valfritt)' : 'Inbjudnings- eller gruppkod'}" style="width:100%;text-transform:uppercase"></p>
           <p class="up-only small muted" hidden>Vi sparar din e-post för inloggningen och det du lägger in i appen, på servrar i EU. Inget säljs eller delas, och du kan radera kontot när du vill under Inställningar.</p>
+          <div class="ts"></div>
           <p class="msg small" hidden></p>
           <p><button class="btn primary" style="width:100%" type="submit">Logga in</button></p>
           <p class="small" style="text-align:center"><a href="#" data-forgot>Glömt lösenordet?</a></p>
@@ -147,49 +181,71 @@
     let mode = 'in';
     const link = (location.hash.match(/^#\/gruppkod\/([A-Za-z0-9-]{4,20})$/) || [])[1];
     const f = el.querySelector('form'), msg = el.querySelector('.msg');
+    const fe = { email: f.querySelector('[name=email]'), pw: f.querySelector('[name=pw]'), invite: f.querySelector('[name=invite]') };
     const say = (t, bad) => { msg.textContent = t; msg.hidden = !t; msg.style.color = bad ? 'var(--bad)' : 'var(--good)'; };
+    loadTurnstile(el.querySelector('.ts'));
     el.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
       mode = b.dataset.m;
       el.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
       el.querySelectorAll('.up-only').forEach(x => { x.hidden = mode !== 'up'; });
-      f.invite.required = mode === 'up';
-      f.pw.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
+      fe.invite.required = mode === 'up' && !info.open;
+      fe.pw.autocomplete = mode === 'up' ? 'new-password' : 'current-password';
       f.querySelector('[type=submit]').textContent = mode === 'up' ? 'Skapa konto' : 'Logga in';
-      say('');
+      say(mode === 'up' && !info.open ? 'Just nu behövs en inbjudnings- eller gruppkod för att skapa konto.' : mode === 'up' && info.full ? 'Det har skapats många konton i dag. Har du en gruppkod går det ändå, annars får du försöka i morgon.' : '');
     });
     if (link) {
       el.querySelector('[data-m=up]').click();
-      f.invite.value = link.toUpperCase();
+      fe.invite.value = link.toUpperCase();
       say('Du är inbjuden till en grupp. Skapa ett konto här, eller välj Logga in om du redan har ett – då går du med i gruppen efteråt.');
     }
+    const rErr = redirectError();
+    if (rErr) say(/Database error/i.test(rErr)
+      ? (info.open ? (info.full ? 'Registreringen är full för i dag. Försök igen i morgon.' : 'Kontot kunde inte skapas. Försök igen om en stund.')
+        : 'Nya konton kräver en inbjudnings- eller gruppkod just nu. Skapa kontot med e-post och koden, så kan du koppla Discord eller Google senare.')
+      : rErr, true);
+    el.querySelectorAll('[data-oauth]').forEach(b => b.onclick = async () => {
+      const code = (link || (mode === 'up' ? fe.invite.value.trim() : '')).toUpperCase();
+      try { if (code) localStorage.setItem('lv-pending-group', code); } catch {}
+      const { error } = await sb.auth.signInWithOAuth({ provider: b.dataset.oauth, options: { redirectTo: back() } });
+      if (error) say(error.message, true);
+    });
     el.querySelector('[data-forgot]').onclick = async e => {
       e.preventDefault();
-      if (!f.email.value) return say('Skriv din e-post först', true);
-      const { error } = await sb.auth.resetPasswordForEmail(f.email.value, { redirectTo: location.origin + location.pathname });
-      say(error ? error.message : 'Kolla mejlen efter en återställningslänk.', !!error);
+      if (!fe.email.value) return say('Skriv din e-post först', true);
+      if (C.TURNSTILE_SITEKEY && !tsToken) return say('Vänta tills robotkontrollen ovanför knappen är klar.', true);
+      const { error } = await sb.auth.resetPasswordForEmail(fe.email.value, { redirectTo: back(), ...captcha() });
+      tsReset();
+      say(error ? error.message : 'Kolla mejlen efter en återställningslänk (titta även i skräpposten).', !!error);
     };
     return new Promise(resolve => {
       f.onsubmit = async e => {
         e.preventDefault();
-        const btn = f.querySelector('[type=submit]'); btn.disabled = true; say('');
+        const btn = f.querySelector('[type=submit]');
+        const email = fe.email.value.trim(), password = fe.pw.value, invite = fe.invite.value.trim().toUpperCase();
+        if (mode === 'up' && !invite && !info.open) return say('Skriv din inbjudnings- eller gruppkod.', true);
+        if (mode === 'up' && !invite && info.full) return say('Registreringen är full för i dag. Försök igen i morgon, eller använd en gruppkod.', true);
+        if (C.TURNSTILE_SITEKEY && !tsToken) return say('Vänta tills robotkontrollen ovanför knappen är klar.', true);
+        btn.disabled = true; say('');
         try {
-          const email = f.email.value.trim(), password = f.pw.value;
           let res;
           if (mode === 'up') {
-            res = await sb.auth.signUp({ email, password, options: { data: { invite: f.invite.value.trim().toUpperCase() } } });
+            res = await sb.auth.signUp({ email, password, options: { data: { invite }, emailRedirectTo: back(), ...captcha() } });
             if (res.error) throw res.error;
-            if (!res.data.session) { say('Kontot är skapat. Bekräfta via mejlet och logga sedan in.'); return; }
+            if (!res.data.session) { say(`Nästan klart! Vi har skickat ett mejl till ${email}. Klicka på länken i det för att aktivera kontot (titta även i skräpposten).`); return; }
           } else {
-            res = await sb.auth.signInWithPassword({ email, password });
+            res = await sb.auth.signInWithPassword({ email, password, options: captcha() });
             if (res.error) throw res.error;
           }
           el.remove(); resolve(res.data.session.user);
         } catch (err) {
           const m = String(err.message || err);
-          say(/invite|inbjudning|Database error/i.test(m) ? 'Koden fungerar inte. Den kan vara använd, bytt eller stängd för nya konton – be om en ny.'
+          say(/Database error|invite|inbjudning/i.test(m) ? (invite ? 'Koden fungerar inte. Den kan vara använd, bytt eller stängd för nya konton – be om en ny.' : 'Kontot kunde inte skapas just nu. Försök igen senare.')
+            : /captcha/i.test(m) ? 'Robotkontrollen gick inte igenom. Vänta en sekund och försök igen.'
+            : /Email not confirmed/i.test(m) ? 'Bekräfta din e-post först – klicka på länken i mejlet vi skickade (titta även i skräpposten).'
             : /Invalid login/i.test(m) ? 'Fel e-post eller lösenord.'
+            : /rate limit|too many/i.test(m) ? 'För många försök. Vänta en stund och försök igen.'
             : /already registered/i.test(m) ? 'Det finns redan ett konto med den e-posten.' : m, true);
-        } finally { btn.disabled = false; }
+        } finally { btn.disabled = false; tsReset(); }
       };
     });
   }
@@ -211,6 +267,8 @@
     let ok = data.session?.user || null;
     if (ok) { const g = await sb.auth.getUser(); if (g.error && g.error.status && g.error.status < 500) { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); ok = null; } else if (g.data?.user) ok = g.data.user; }
     user = ok || await authScreen();
+    // grupplänk som följde med via Discord/Google: gå med i gruppen nu när man är inloggad
+    try { const pg = localStorage.getItem('lv-pending-group'); if (pg) { localStorage.removeItem('lv-pending-group'); if (/^[A-Z0-9-]{4,20}$/.test(pg)) location.hash = '#/gruppkod/' + pg; } } catch {}
     // utloggningsknapp i menyn
     const nav = document.querySelector('.top nav');
     const a = document.createElement('a');

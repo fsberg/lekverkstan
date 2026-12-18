@@ -2202,7 +2202,7 @@ function viewAbout() {
       <a class="btn primary" href="${esc(don)}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
     <div class="card"><h2>Det här sparas om dig</h2>
       <ul class="small">
-        <li><b>Konto:</b> din e-postadress och ett krypterat lösenord, för inloggningen.</li>
+        <li><b>Konto:</b> din e-postadress och ett krypterat lösenord, för inloggningen. Loggar du in med Discord eller Google får vi bara din e-post och ditt namn därifrån, aldrig ditt lösenord.</li>
         <li><b>Det du lägger in:</b> lekar, samling, önskelista, utlånat, spellogg, grupper, spelkvällar, bokningar och ditt visningsnamn.</li>
         <li><b>Notiser:</b> om du slår på dem sparas en adress från din webbläsares notistjänst så att vi kan skicka till den.</li>
         <li><b>På din enhet:</b> inställningar, tema och sparade kortdata ligger i webbläsarens lagring. Det är inga spårningskakor.</li>
@@ -2217,6 +2217,7 @@ function viewAbout() {
         <li><b>Frankfurter</b> – växelkursen euro till kronor.</li>
         <li><b>flagcdn</b> – flaggor för kortens språk.</li>
         <li><b>jsDelivr</b> – laddar textigenkänningen när du skannar kort.</li>
+        ${window.LV_CONFIG?.TURNSTILE_SITEKEY ? '<li><b>Cloudflare Turnstile</b> – robotkontrollen när du loggar in eller skapar konto.</li>' : ''}
         <li>Svenska butiker (Alara Games, Manatorsk, Dragon's Lair, Mythic Market) och Commander Spellbook frågas av vår server, inte av din webbläsare.</li>
       </ul></div>
     <div class="card"><h2>Wizards of the Coast</h2>
