@@ -1305,14 +1305,16 @@ function tabImprove(deck, tab) {
   tab.innerHTML = `<div class="grid cols-2">
     <div class="card"><h2>Svagheter</h2>
       <p class="small">${bad ? `<b>${bad}</b> saker att titta på.` : '<span class="good">Leken täcker det mesta.</span>'} <span class="muted">Siffrorna är tumregler för ${deck.format === 'modern' ? 'Modern (sidoleken räknas för svar på artefakter och kyrkogårdar)' : 'Commander'}, och korten känns igen på regeltexten. Ändra rollen på ett kort i kortrutan om gissningen blir fel.</span></p>
-      ${gaps.map(g => {
+      ${(() => { const gapHtml = g => {
         const own = g.state !== 'ok' && !g.over ? gapOwned(deck, g) : [];
         return `<div class="gap ${g.state}"><div class="row"><span>${icon[g.state]}</span><b>${esc(g.label)}</b><span class="spacer"></span><span class="small">${g.disp || g.n + ' st'} <span class="muted">(${g.range || (g.max ? g.min + '–' + g.max : 'minst ' + g.min)})</span></span></div>
         ${g.state !== 'ok' ? `<p class="small muted" style="margin:.2rem 0">${g.over && g.k === 'land' ? 'Många länder. Byt några mot ramp eller kortdragning.' : esc(g.why)}</p>
           ${own.length ? `<div class="row small" style="flex-wrap:wrap;gap:.3rem">Lediga i samlingen: ${own.map(n => `<button class="btn small" data-gadd="${esc(n)}" title="Lägg till i leken"><span data-img="${esc(S.cards[n]?.image || '')}">+ ${esc(n)}</span></button>`).join('')}</div>` : ''}
           ` : ''}
         ${g.hits.length ? `<details class="small"><summary class="muted">Visa vilka</summary>${g.hits.map(esc).join(', ')}</details>` : ''}</div>`;
-      }).join('')}
+      }, okG = gaps.filter(g => g.state === 'ok');
+      // det som behöver göras först, det som redan är bra bakom en rad
+      return gaps.filter(g => g.state !== 'ok').map(gapHtml).join('') + (okG.length ? `<details class="gap-ok"${bad ? '' : ' open'}><summary>✅ ${okG.length} ${okG.length === 1 ? 'sak är' : 'saker är'} bra</summary>${okG.map(gapHtml).join('')}</details>` : ''); })()}
     </div>
     <div class="card" id="upPlan"><h2>Uppgraderingsplan</h2>${deck.format === 'commander' ? '<p class="muted">Hämtar från EDHREC…</p>' : '<p class="muted small">Planen bygger på EDHREC och finns bara för Commander-lekar.</p>'}</div>
   </div>`;
@@ -2976,9 +2978,9 @@ function viewGames(sub, arg) {
         <div class="card"><h2>Per lek</h2>${stats.length ? `<table><thead><tr><th>Lek</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th></tr></thead><tbody>
           ${stats.map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.n}</td><td class="num">${s.win}–${s.loss}–${s.draw}</td><td class="num"><b>${s.pct} %</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Inga matcher loggade än.</p>'}</div>
         <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table class="games-table"><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
-          ${S.games.slice(0, 100).map(g => `<tr><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
+          ${S.games.slice(0, 100).map(g => `<tr class="g-row${detText(g.details) || g.notes || /\(/.test(g.opponents || '') ? ' g-more' : ''}"><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
             <td class="g-res"><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players}&nbsp;sp.</span></td>
-            <td class="small g-opp">${esc(g.opponents)}${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
+            <td class="small g-opp"><span class="opp-full">${esc(g.opponents)}</span><span class="opp-short">${esc((g.opponents || '').replace(/\s*\([^)]*\)/g, ''))}</span>${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
             <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
       </div>
       <details class="card glog" style="align-self:start" ${S.games.length ? '' : 'open'}><summary><b>+ Logga en match</b> <span class="small muted">utan livräknaren</span></summary>
@@ -3010,7 +3012,8 @@ function viewGames(sub, arg) {
   };
   $('#gm').addEventListener('click', async e => {
     const ed = e.target.closest('[data-editg]'); if (ed) return editGame(ed.dataset.editg);
-    const b = e.target.closest('[data-delg]'); if (!b) return;
+    const b = e.target.closest('[data-delg]');
+    if (!b) { const r = e.target.closest('tr.g-more'); if (r && !e.target.closest('button, a, input, select')) r.classList.toggle('open'); return; }
     if (!confirm('Ta bort matchen?')) return;
     await api('/api/games/' + b.dataset.delg, { method: 'DELETE' });
     S.games = S.games.filter(g => g.id !== b.dataset.delg); render();
@@ -3383,13 +3386,13 @@ function viewWishlist() {
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card">
         <div class="row" style="margin-bottom:.6rem"><div class="add-bar" id="wAdd"></div></div>
-        ${list.length ? `<div class="table-scroll"><table><thead><tr><th>Kort</th><th class="num">Antal</th><th class="num" title="Larma när priset i en svensk butik är högst så här mycket">Maxpris</th><th>Svensk butik</th><th>Kollad</th><th></th></tr></thead><tbody>
-        ${list.map(w => `<tr data-name="${esc(w.name)}" class="${w.alert ? 'alert' : ''}"><td>${w.alert ? '<span class="badge">Nytt</span> ' : ''}<span data-img="${esc(S.cards[w.name]?.image || scryImg(w.name))}">${esc(w.name)}</span><div class="muted small">ca ${krE(S.cards[w.name]?.eur)}${drops[w.name] ? ` <span class="pill good" title="Var ${krE(drops[w.name].from)}">↓ ${Math.round((1 - drops[w.name].to / drops[w.name].from) * 100)} %</span>` : ''}</div></td>
-          <td class="num"><input type="number" min="1" max="99" value="${w.qty}" style="width:4rem" data-wq></td>
-          <td class="num"><input type="number" min="0" step="1" value="${w.max_price ?? ''}" placeholder="kr" style="width:5.5rem" data-wp></td>
-          <td>${w.in_stock == null ? '<span class="muted small">ej kollat</span>' : w.in_stock ? `<a href="${esc(bestOffer(S.alara[w.name])?.url || `https://www.alaragames.se/search?q=${encodeURIComponent(w.name)}`)}" target="_blank" rel="noopener"><b>${kr(w.last_price)}</b></a>${bestOffer(S.alara[w.name])?.shop ? ` <span class="muted small">${esc(bestOffer(S.alara[w.name]).shop)}</span>` : ''}${w.max_price != null && w.last_price <= w.max_price ? ' <span class="pill good">under maxpris</span>' : ''}` : '<span class="pill warn">ej i lager</span>'}</td>
-          <td class="small muted">${w.checked_at ? new Date(w.checked_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</td>
-          <td class="num"><button class="btn small" data-wgot title="Köpt – lägg i samlingen och ta bort från listan">Köpt ✓</button> <button class="icon-btn" data-wdel title="Ta bort">✕</button></td></tr>`).join('')}</tbody></table></div>`
+        ${list.length ? `<div class="table-scroll"><table class="wish-table"><thead><tr><th>Kort</th><th class="num">Antal</th><th class="num" title="Larma när priset i en svensk butik är högst så här mycket">Maxpris</th><th>Svensk butik</th><th>Kollad</th><th></th></tr></thead><tbody>
+        ${list.map(w => `<tr data-name="${esc(w.name)}" class="${w.alert ? 'alert' : ''}"><td class="w-name">${w.alert ? '<span class="badge">Nytt</span> ' : ''}<span data-img="${esc(S.cards[w.name]?.image || scryImg(w.name))}">${esc(w.name)}</span><div class="muted small">ca ${krE(S.cards[w.name]?.eur)}${drops[w.name] ? ` <span class="pill good" title="Var ${krE(drops[w.name].from)}">↓ ${Math.round((1 - drops[w.name].to / drops[w.name].from) * 100)} %</span>` : ''}</div></td>
+          <td class="num w-qty"><label><span class="w-lbl">Antal</span><input type="number" min="1" max="99" value="${w.qty || 1}" style="width:4rem" data-wq aria-label="Antal"></label></td>
+          <td class="num w-max"><label><span class="w-lbl">Maxpris</span><input type="number" min="0" step="1" value="${w.max_price ?? ''}" placeholder="kr" style="width:5.5rem" data-wp aria-label="Maxpris"></label></td>
+          <td class="w-shop">${w.in_stock == null ? '<span class="muted small">ej kollat</span>' : w.in_stock ? `<a href="${esc(bestOffer(S.alara[w.name])?.url || `https://www.alaragames.se/search?q=${encodeURIComponent(w.name)}`)}" target="_blank" rel="noopener"><b>${kr(w.last_price)}</b></a>${bestOffer(S.alara[w.name])?.shop ? ` <span class="muted small">${esc(bestOffer(S.alara[w.name]).shop)}</span>` : ''}${w.max_price != null && w.last_price <= w.max_price ? ' <span class="pill good">under maxpris</span>' : ''}` : '<span class="pill warn">ej i lager</span>'}</td>
+          <td class="small muted w-at">${w.checked_at ? new Date(w.checked_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : ''}</td>
+          <td class="num w-act"><button class="btn small" data-wgot title="Köpt – lägg i samlingen och ta bort från listan">Köpt ✓</button> <button class="icon-btn" data-wdel title="Ta bort">✕</button></td></tr>`).join('')}</tbody></table></div>`
         : '<p class="muted">Önskelistan är tom. Lägg till kort här, från ett korts ruta eller från Köpa-fliken i en lek.</p>'}
       </div>
       <div class="grid" style="align-content:start">

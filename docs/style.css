@@ -1034,3 +1034,43 @@ details.glog[open] > summary { margin-bottom: .6rem; }
   details.help > summary, .ihelp { min-height: 2rem; display: inline-flex; align-items: center; }
   #col input[data-qty], #col input[data-trade] { width: 3.3rem !important; }
 }
+/* Uppgradera: det som redan är bra fälls ihop */
+details.gap-ok { margin-top: .6rem; }
+details.gap-ok > summary { cursor: pointer; padding: .5rem 0; color: var(--text-2); font-weight: 600; }
+/* matchlistan: hela motståndartexten på dator, kort version på mobilen */
+.games-table .opp-short { display: none; }
+@media (max-width: 720px) {
+  .games-table tr.g-row { grid-template-columns: 1fr auto; }
+  .games-table .g-act { grid-row: 2; align-self: center; }
+  .games-table .g-act .icon-btn { min-height: 2rem; min-width: 2rem; }
+  .games-table .g-opp { grid-column: 1 / -1; }
+  .games-table tr.g-row:not(.open) .opp-full, .games-table tr.g-row:not(.open) .g-opp > div { display: none; }
+  .games-table tr.g-row:not(.open) .opp-short { display: inline; }
+  .games-table tr.g-more { cursor: pointer; }
+  .games-table tr.g-more .g-opp::after { content: ' ▸'; color: var(--muted); }
+  .games-table tr.g-more.open .g-opp::after { content: ''; }
+  .games-table tr.g-row { padding: .45rem 0; }
+}
+/* önskelistan: kort i stället för tabell på mobilen */
+.wish-table .w-lbl { display: none; }
+@media (max-width: 720px) {
+  .wish-table thead { display: none; }
+  .wish-table, .wish-table tbody { display: block; }
+  .wish-table tr { display: grid; grid-template-columns: auto auto 1fr; gap: .35rem .6rem; align-items: end; padding: .7rem .2rem; border-bottom: 1px solid var(--line, var(--border)); }
+  .wish-table td { display: block; padding: 0; border: 0; text-align: left; }
+  .wish-table .w-name { grid-column: 1 / 3; grid-row: 1; }
+  .wish-table .w-shop { grid-column: 3; grid-row: 1; text-align: right; }
+  .wish-table .w-qty { grid-column: 1; grid-row: 2; }
+  .wish-table .w-max { grid-column: 2; grid-row: 2; }
+  .wish-table .w-act { grid-column: 3; grid-row: 2; text-align: right; white-space: nowrap; }
+  .wish-table .w-at { display: none; }
+  .wish-table .w-lbl { display: block; font-size: .72rem; color: var(--muted); margin-bottom: .1rem; }
+  .wish-table .w-qty input { width: 3.4rem !important; }
+  .wish-table .w-max input { width: 5rem !important; }
+}
+@media (max-width: 720px) {
+  .games-table .g-act { grid-row: 2 / span 2; }
+  .games-table .g-opp { grid-column: 1; }
+  .wish-table tr.alert { background: var(--accent-soft, rgba(240,190,60,.12)); border-radius: 10px; }
+  .wish-table tr.alert td { background: none !important; }
+}
