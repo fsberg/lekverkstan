@@ -73,7 +73,7 @@ function viewSets(code) {
   if (code) return viewSet(code);
   const st = viewSets.st = viewSets.st || { type: 'vanliga', q: '' };
   $('#app').innerHTML = `<div id="sets"><div class="row"><h1>Set</h1><span class="spacer"></span>
-      <input type="search" id="setQ" placeholder="Sök set, t.ex. Duskmourn eller DSK" value="${esc(st.q)}" style="width:240px"></div>
+      <input type="search" id="setQ" placeholder="Sök set, t.ex. Duskmourn eller DSK" value="${esc(st.q)}" style="width:min(100%,300px)"></div>
     <div class="row small" style="margin:.6rem 0"><div class="seg" id="setType">${[['vanliga', 'Vanliga set'], ['commander', 'Commander'], ['ovrigt', 'Övrigt'], ['alla', 'Alla']].map(([k, l]) => `<button data-t="${k}" class="${st.type === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div id="setList"><div class="card"><p class="muted">Hämtar set från Scryfall…</p></div></div></div>`;
   const draw = list => {
@@ -90,12 +90,12 @@ function viewSets(code) {
     const startedHtml = started.length ? `<div class="card" style="margin-bottom:.8rem"><h2>Dina set</h2><div class="set-prog">${started.map(x => `<a href="#/set/${esc(x.s.code)}" class="set-prog-row">${x.s.icon ? `<img src="${esc(x.s.icon)}" alt="" class="set-icon">` : ''}<span class="set-prog-name">${esc(x.s.name)}</span><span class="bar"><span style="width:${Math.round(x.h / x.n * 100)}%"></span></span><span class="small muted">${x.h}/${x.n}</span></a>`).join('')}</div>
       <p class="muted small">Set du har öppnat och har kort ur. Öppna ett set för att se vad som saknas och vad det kostar.</p></div>` : '';
     box.innerHTML = startedHtml + shown.slice(0, 400).map(s => {
-      const y = s.released.slice(0, 4), head = y !== year ? `<h3 class="set-year">${esc(y || 'Okänt år')}</h3>` : ''; year = y;
+      const y = s.released.slice(0, 4), head = y !== year ? `${year ? '</div>' : ''}<h3 class="set-year">${esc(y || 'Okänt år')}</h3><div class="set-yr">` : ''; year = y;
       const names = seen[s.code]?.names, have = names ? names.filter(n => S.collection[n]).length : null;
       return `${head}<a class="set-tile" href="#/set/${esc(s.code)}">${s.icon ? `<img src="${esc(s.icon)}" alt="" loading="lazy">` : '<span></span>'}
         <span class="set-name"><b>${esc(s.name)}</b><span class="muted small">${esc(s.code.toUpperCase())} · ${esc(s.released)}${s.released > today ? ' · <span class="pill">kommer</span>' : ''}</span></span>
         <span class="muted small set-count">${have != null ? `<b class="${have ? 'good' : ''}">${have}</b> / ${names.length} kort` : `${s.count} kort`}</span></a>`;
-    }).join('') + (shown.length > 400 ? `<p class="muted small">Visar 400 av ${shown.length}. Sök för att hitta fler.</p>` : '');
+    }).join('') + '</div>' + (shown.length > 400 ? `<p class="muted small">Visar 400 av ${shown.length}. Sök för att hitta fler.</p>` : '');
   };
   loadSets().then(draw, e => { const b = $('#setList'); if (b) b.innerHTML = `<div class="card empty">Kunde inte hämta set: ${esc(e.message)}</div>`; });
   $('#setQ').oninput = e => { st.q = e.target.value; if (loadSets.list) draw(loadSets.list); };

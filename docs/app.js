@@ -2081,10 +2081,10 @@ function viewCollection() {
             return `<tr data-name="${esc(n)}" data-pi="${r.i}" class="${start ? '' : 'ver-row'}${span > 1 ? ' grp' : ''}${!start && vrows[k + 1]?.n !== n ? ' gend' : ''}"><td><span data-img="${esc(p ? printImg(p) : ownImg(n))}" data-open style="cursor:pointer">${esc(n)}</span>${first && lentQty(n) ? ' <span class="lent" title="Utlånat">↗</span>' : ''}
               <div class="small ver">${p ? `<span class="${p.foil ? 'foil' : 'muted'}">${langFlag(p.lang)}${esc(printLabel(p))}</span>` : S.v4 && printsOf(n).length ? `<a href="#" data-ver class="muted">utan version</a>` : ''}</div>${first && sortBy === 'senast' && S.colmeta[n]?.added ? `<div class="muted small">${day(S.colmeta[n].added)}</div>` : ''}${start && (used[n] || shared[n]) ? `<div class="small muted show-m">${used[n] ? `<span class="in-lek" title="I ${esc([...used[n]].join(', '))}">🃏 ${used[n].size === 1 ? esc([...used[n]][0]) : used[n].size + ' lekar'}</span>` : ''}${shared[n] ? `<span class="warn"> · ⇄ har ${shared[n].own}, behövs ${shared[n].sum}</span>` : ''}</div>` : ''}</td>
             ${start ? `<td class="muted small hide-m"${rs}>${esc((S.cards[n]?.type_line || '').split(' — ')[0])}</td>
-            <td class="small muted hide-m"${rs}>${used[n] ? esc([...used[n]].join(', ')) : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
+            <td class="small muted hide-m"${rs}>${used[n] ? [...used[n]].map(d => `<span class="in-lek" title="${esc(d)}">${esc(d)}</span>`).join(' ') : ''}${shared[n] ? `<div class="warn">⇄ har ${shared[n].own}, behövs ${shared[n].sum}</div>` : ''}</td>` : ''}
             <td class="num small">${r.val || p?.eur != null || S.cards[n]?.eur ? krE(r.val) : ''}</td>
-            <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:4.5rem" data-qty></td>
-            ${S.cloud && start ? `<td class="num"${rs}><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:4.5rem" data-trade title="Gäller kortet, alla versioner tillsammans" aria-label="Till byte"></td>` : ''}</tr>`; }).join(''); })()}
+            <td class="num"><input type="number" min="0" max="999" value="${r.qty}" style="width:3.8rem" data-qty></td>
+            ${S.cloud && start ? `<td class="num"${rs}><input type="number" min="0" max="${S.collection[n]}" value="${S.trade[n] || 0}" style="width:3.8rem" data-trade title="Gäller kortet, alla versioner tillsammans" aria-label="Till byte"></td>` : ''}</tr>`; }).join(''); })()}
           </tbody></table></div>` : `<div class="empty">${names.length ? 'Inga kort med det filtret.' : 'Samlingen är tom. Bocka i kort i dina lekar, sök ovan, eller klistra in en lista under Lägg till många.'}</div>`}
       </div>
       <div class="grid" style="align-content:start">
@@ -2213,10 +2213,10 @@ function viewSettings() {
   setNav('profil');
   if (S.cloud && S.v11 && !S.groups && !viewSettings.gl) { viewSettings.gl = true; loadGroups().then(() => { if (/^#\/(profil|installningar)/.test(location.hash)) render(); }).catch(() => {}); }
   const backupAt = (() => { try { return +localStorage.getItem('lv-backup-at') || 0; } catch { return 0; } })();
-  $('#app').innerHTML = `<div class="grid settings" style="max-width:640px"><h1>Profil</h1>
+  $('#app').innerHTML = `<div class="grid settings"><h1>Profil</h1>
     ${profileHead()}
     <h2 class="sect">Inställningar</h2>
-    <div class="card"><h2>Utseende</h2>
+    <div class="set-cols"><div class="card"><h2>Utseende</h2>
       <div class="seg" id="themeSeg" role="group" aria-label="Tema">${[['auto', 'Som telefonen'], ['light', '☀️ Ljust'], ['dark', '🌙 Mörkt']].map(([k, l]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="small themes-label">Färg: <b>${esc([...COLOR_THEMES, ...GUILD_THEMES].find(t => t[0] === themeNow())?.[1] || 'standard')}</b></p>
       <div class="themes dots" role="group" aria-label="Färgtema">${COLOR_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}<span class="themes-sep" aria-hidden="true"></span>${GUILD_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="Gillet ${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}</div>
@@ -2243,16 +2243,16 @@ function viewSettings() {
     <div class="card"><h2>Installera som app</h2>
     ${window.matchMedia?.('(display-mode: standalone)').matches ? '<p class="small good" style="margin:0">Manakeep körs redan som installerad app.</p>'
       : installEvt ? '<p class="small muted">Lägg Manakeep på hemskärmen. Den startar då som en vanlig app och lekarna går att titta på utan nät.</p><button class="btn primary" id="install">Installera</button>'
-      : '<p class="small" style="margin:0">På iPhone: tryck på Dela i Safari och välj <b>Lägg till på hemskärmen</b>. På Android: öppna menyn i Chrome och välj <b>Installera app</b>.</p>'}</div>
+      : '<p class="small" style="margin:0">På iPhone: tryck på Dela i Safari och välj <b>Lägg till på hemskärmen</b>. På Android: öppna menyn i Chrome och välj <b>Installera app</b>.</p>'}</div></div>
     <h2 class="sect">Konto och app</h2>
-    ${S.cloud ? `<div class="card"><h2>Inloggad</h2><p class="small muted">Du är inloggad som ${esc(S.profile.email || '')}.</p><button class="btn" id="signOut">Logga ut</button></div>` : ''}
+    <div class="set-cols">${S.cloud ? `<div class="card"><h2>Inloggad</h2><p class="small muted">Du är inloggad som ${esc(S.profile.email || '')}.</p><button class="btn" id="signOut">Logga ut</button></div>` : ''}
     <div class="card"><h2>Om Manakeep</h2>
       <p class="small muted">Vad som sparas om dig, vilka tjänster appen använder och vem som står bakom.</p>
       <a class="btn" href="#/om">Om appen och integritet</a>${donateUrl() ? ` <a class="btn" href="${esc(donateUrl())}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
     ${S.cloud ? `<div class="card"><h2>Radera mitt konto</h2>
       <p class="small muted">Tar bort ditt konto och allt ditt för gott: lekar, samling, önskelista, utlånat, spellogg, notiser och namn. Spelgrupper du äger går vidare till den som varit med längst. Ladda gärna ner en säkerhetskopia först.</p>
       <button class="btn danger" id="delMe">Radera mitt konto…</button></div>` : ''}
-  </div>`;
+  </div></div>`;
   $('#helpAll').onchange = e => { try { localStorage.setItem('lv-help', e.target.checked ? '1' : '0'); } catch {} render(); };
   $('#app').querySelectorAll('#themeSeg, .themes').forEach(g => { g.onclick = e => { const b = e.target.closest('[data-theme-set]'); if (b) { setTheme(b.dataset.themeSet); render(); } }; });
   $('#alarmSel').onchange = e => { try { localStorage.setItem('lv-alarm', String(+e.target.value)); } catch {} updateBell(); };
@@ -2900,7 +2900,7 @@ function viewCompare(aId, bId) {
   const onlyA = [...a.names].filter(([n]) => !b.names.has(n)), onlyB = [...b.names].filter(([n]) => !a.names.has(n)), both = [...a.names].filter(([n]) => b.names.has(n));
   const list = (l, other) => l.length ? `<ul class="small cmplist">${l.sort((x, y) => x[0].localeCompare(y[0])).map(([n, q]) => `<li><span data-img="${esc(S.cards[n]?.image || '')}">${q > 1 ? q + ' ' : ''}${esc(n)}</span>${other && other.get(n) !== q ? ` <span class="muted">(${other.get(n)} i den andra)</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Inga.</p>';
   const roleKeys = Object.keys(a.roles);
-  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn" aria-label="Tillbaka">←</a><h1 style="margin:0">Jämför lekar</h1></div>
+  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1 style="margin:0">Jämför lekar</h1></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card"><table><thead><tr><th></th><th class="num"><span class="dot a"></span> <a href="${link(A)}">${esc(A.name)}</a></th><th class="num"><span class="dot b"></span> <a href="${link(B)}">${esc(B.name)}</a></th></tr></thead><tbody>
         ${row('Format', FORMAT_SV[A.format], FORMAT_SV[B.format])}
@@ -2935,7 +2935,7 @@ function viewPublicDeck(id) {
   for (const c of d.cards) { const k = c.board === 'main' ? mainType(S.cards[c.name]) : c.board === 'commander' ? 'Commander' : c.board; (groups[k] = groups[k] || []).push(c); }
   const order = ['Commander', ...TYPE_ORDER, 'Other', 'side', 'maybe'];
   const miss = missingCards(d);
-  $('#app').innerHTML = `<div class="row"><a href="#/utforska/lekar" class="icon-btn" aria-label="Tillbaka">←</a><div style="flex:1"><h1>${esc(d.name)}</h1><div class="muted small">${FORMAT_SV[d.format]} · av ${esc(d.ownerName)} · ${deckTotal(d)} kort · uppdaterad ${new Date(d.updated).toLocaleDateString('sv-SE')}</div></div>
+  $('#app').innerHTML = `<div class="row"><a href="#/utforska/lekar" class="icon-btn dh-back" aria-label="Tillbaka">←</a><div style="flex:1"><h1>${esc(d.name)}</h1><div class="muted small">${FORMAT_SV[d.format]} · av ${esc(d.ownerName)} · ${deckTotal(d)} kort · uppdaterad ${new Date(d.updated).toLocaleDateString('sv-SE')}</div></div>
       ${S.decks.length ? `<button class="btn" id="cmpPub">Jämför med min lek</button>` : ''}<button class="btn primary" id="copyDeck">Kopiera till mina lekar</button></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card"><div class="cols-cards">${order.filter(k => groups[k]).map(k => `<section><div class="section-head"><h3>${TYPE_SV[k]}</h3><span class="muted small">${groups[k].reduce((a, c) => a + c.qty, 0)}</span></div>
@@ -2982,11 +2982,7 @@ function viewGames(sub, arg) {
       <div class="grid" style="align-content:start">
         <div class="card"><h2>Per lek</h2>${stats.length ? `<table><thead><tr><th>Lek</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th></tr></thead><tbody>
           ${stats.map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.n}</td><td class="num">${s.win}–${s.loss}–${s.draw}</td><td class="num"><b>${s.pct} %</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Inga matcher loggade än.</p>'}</div>
-        <div class="card"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table class="games-table"><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
-          ${S.games.slice(0, 100).map(g => `<tr class="g-row${detText(g.details) || g.notes || /\(/.test(g.opponents || '') ? ' g-more' : ''}"><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
-            <td class="g-res"><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players}&nbsp;sp.</span></td>
-            <td class="small g-opp"><span class="opp-full">${esc(g.opponents)}</span><span class="opp-short">${esc(parseOpps(g.opponents).map(o => o.name).join(', '))}</span>${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
-            <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div>
+        
       </div>
       <details class="card glog" style="align-self:start" ${S.games.length ? '' : 'open'}><summary><b>+ Logga en match</b> <span class="small muted">utan livräknaren</span></summary>
         <p><label class="small">Lek<br><select id="gDeck" style="width:100%">${S.decks.slice().sort((a, b) => b.updated - a.updated).map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}<option value="">Annan lek…</option></select></label></p>
@@ -2999,7 +2995,12 @@ function viewGames(sub, arg) {
         ${detailsFields('g')}
         <p class="row"><span class="spacer"></span><button class="btn primary" id="gSave">Spara match</button></p>
         <p class="muted small">${S.cloud && S.v7 ? 'Spelloggen är privat om du inte väljer att visa den i Topplistan. Anteckningar syns aldrig.' : 'Spelloggen är privat, ingen annan ser den.'}</p></details>
-    </div></div>`;
+    </div>
+    <div class="card" style="margin-top:1rem"><h2>Senaste matcherna</h2>${S.games.length ? `<div class="table-scroll"><table class="games-table"><thead><tr><th>Datum</th><th>Lek</th><th>Resultat</th><th>Mot</th><th></th></tr></thead><tbody>
+          ${S.games.slice(0, 100).map(g => `<tr class="g-row${detText(g.details) || g.notes || /\(/.test(g.opponents || '') ? ' g-more' : ''}"><td class="small g-date">${esc(g.played_on)}</td><td class="g-deck">${g.logged_by && !g.deck_id && (!g.deck_name || g.deck_name === 'Ingen lek vald') ? `<button class="btn small" data-editg="${esc(g.id)}" title="Loggad av någon annan – välj vilken lek du spelade">Välj lek</button>` : esc(g.deck_name)}</td>
+            <td class="g-res"><span class="pill ${g.result === 'win' ? 'good' : g.result === 'loss' ? 'bad' : ''}">${RES_SV[g.result]}</span> <span class="muted small">${g.players}&nbsp;sp.</span></td>
+            <td class="small g-opp"><span class="opp-full">${esc(g.opponents)}</span><span class="opp-short">${esc(parseOpps(g.opponents).map(o => o.name).join(', '))}</span>${detText(g.details) ? `<div>${esc(detText(g.details))}</div>` : ''}${g.notes ? `<div class="muted">${esc(g.notes)}</div>` : ''}</td>
+            <td class="g-act" style="white-space:nowrap"><button class="icon-btn" data-editg="${esc(g.id)}" title="Ändra" aria-label="Ändra matchen">✎</button><button class="icon-btn" data-delg="${esc(g.id)}" title="Ta bort" aria-label="Ta bort matchen">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Här hamnar dina matcher.</p>'}</div></div>`;
   let result = 'win';
   $('#gDeck').onchange = e => { $('#gOtherWrap').hidden = !!e.target.value; };
   $('#gDeck').dispatchEvent(new Event('change'));
@@ -3291,7 +3292,7 @@ function viewAnalysis(sel) {
   const form = list => list.map(g => `<span class="form ${esc(g.result)}" title="${esc(g.played_on)}: ${RES_SV[g.result]}${g.opponents ? ' mot ' + esc(g.opponents) : ''}"></span>`).join('');
   const bar = p => `<div class="wbar"><div style="width:${p}%"></div></div>`;
   const table = (rows, head, kind) => `<div class="table-scroll"><table class="small"><thead><tr><th>${head}</th><th class="num">Matcher</th><th class="num">V–F–O</th><th class="num">Vinst</th><th style="width:30%"></th></tr></thead><tbody>
-    ${rows.map(r => `<tr class="${r.n < 3 ? 'few' : ''}${kind ? ' clickable' : ''}" ${kind ? `data-vs="${esc(kind)}" data-who="${esc(r.label)}" title="Visa matcherna"` : ''}><td>${esc(r.label)}${kind ? ' <span class="muted">›</span>' : ''}</td><td class="num">${r.n}</td><td class="num">${r.win}–${r.loss}–${r.draw}</td><td class="num"><b>${r.pct} %</b></td><td>${bar(r.pct)}</td></tr>`).join('')}</tbody></table></div>`;
+    ${rows.map(r => `<tr class="${r.n < 3 ? 'few' : ''}${kind ? ' clickable' : ''}" ${kind ? `data-vs="${esc(kind)}" data-who="${esc(r.label)}" title="Visa matcherna"` : ''}><td>${esc(r.label)}${kind ? '&nbsp;<span class="muted">›</span>' : ''}</td><td class="num">${r.n}</td><td class="num">${r.win}–${r.loss}–${r.draw}</td><td class="num"><b>${r.pct} %</b></td><td>${bar(r.pct)}</td></tr>`).join('')}</tbody></table></div>`;
   // några meningar om det som sticker ut (minst 3 matcher)
   const tips = [], enough = opp.filter(r => r.n >= 3);
   if (enough.length >= 2) {
@@ -3307,7 +3308,7 @@ function viewAnalysis(sel) {
   const last10 = deckRecord(asc.slice(-10));
   if (asc.length >= 15) tips.push(`Senaste 10 matcherna: ${last10.pct} % vinster, mot ${tot.pct} % totalt.`);
   if (perDeck.length >= 2) { const s = perDeck.filter(r => r.n >= 3).sort((a, b) => b.pct - a.pct); if (s.length >= 2) tips.push(`Bästa leken är <b>${esc(s[0].label)}</b> (${s[0].pct} % på ${s[0].n} matcher).`); }
-  $('#app').innerHTML = `<div class="row"><a href="#/matcher" class="icon-btn" aria-label="Tillbaka">←</a><h1>Analys</h1></div>${gameTabs('')}
+  $('#app').innerHTML = `<div class="row"><a href="#/matcher" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Analys</h1></div>${gameTabs('')}
     <div class="row" style="margin-top:1rem"><label class="small">Lek <select id="anDeck"><option value="">Alla lekar</option>${Object.entries(decks).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${esc(k)}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       ${sel && !sel.startsWith('x:') && S.decks.some(d => d.id === sel) ? `<a class="btn small" href="#/lek/${esc(sel)}">Öppna leken</a>` : ''}</div>
     ${!games.length ? '<div class="card empty" style="margin-top:1rem">Inga matcher loggade än. Logga matcher under Mina matcher eller avsluta en match i livräknaren.</div>' : `
