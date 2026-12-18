@@ -53,7 +53,7 @@ function leftovers(d, into) {
   ({ w, d } = await boot('en', '#/'));
   ok(w.LV_LANG === 'en' && d.documentElement.lang === 'en', 'engelska vald');
   const left = new Set();
-  const routes = ['#/', '#/lek/d1', '#/samling', '#/onskelista', '#/utforska', '#/utforska/bokningar', '#/matcher', '#/matcher/analys', '#/matcher/grupp', '#/matcher/spelkvall', '#/matcher/turnering', '#/liv', '#/quiz', '#/profil', '#/om', '#/regler', '#/bygg', '#/set'];
+  const routes = ['#/', '#/lek/d1', '#/samling', '#/onskelista', '#/utforska', '#/utforska/bokningar', '#/matcher', '#/matcher/analys', '#/matcher/grupp', '#/matcher/spelkvall', '#/matcher/turnering', '#/liv', '#/profil', '#/om', '#/regler', '#/bygg', '#/set'];
   for (const r of routes) {
     w.location.hash = r; await sleep(250);
     leftovers(d, left);

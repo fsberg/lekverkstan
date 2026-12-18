@@ -1,4 +1,4 @@
-// Bordsröstning (34), lekens historia (38) och quiz (45)
+// Bordsröstning (34), lekens historia (38); quizet (45) är borttaget
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
@@ -44,7 +44,7 @@ mk('Craterhoof Behemoth', 60, 'Avacyn Restored', 'Haste. When Craterhoof Behemot
     return [];
   };
   w.fetch = async () => ({ ok: false, json: async () => ({}) });
-  w.eval(appJs + '\n' + startJs + ';window.S = S; window.tableVote = tableVote; window.isoWeek = isoWeek; window.quizQuestions = quizQuestions; window.render = render; window.detText = detText; window.readDetails = readDetails; window.viewQuiz = viewQuiz;');
+  w.eval(appJs + '\n' + startJs + ';window.S = S; window.tableVote = tableVote; window.render = render; window.detText = detText; window.readDetails = readDetails; window.BADGES = BADGES;');
   await waitFor(() => $('[data-sub="historia"], [data-tab="historia"]') || /Historia/.test(d.body.textContent));
   for (const k of Object.keys(CARDS)) w.S.cards[k] = CARDS[k];
 
@@ -83,34 +83,10 @@ mk('Craterhoof Behemoth', 60, 'Avacyn Restored', 'Haste. When Craterhoof Behemot
   ok(posts.some(p => /^mvp-gNew$/.test(p.key) && /Jonte gjorde matchens snyggaste spel – Cyclonic Rift/.test(p.text)), 'hamnar i flödet');
   ok(/⭐ Jonte gjorde snyggaste spelet: Cyclonic Rift/.test(w.detText(w.S.games[0].details)), 'syns i spelloggen');
 
-  // ---- quiz ----
-  const qs = w.quizQuestions(10);
-  ok(qs.length === 10, '10 frågor: ' + qs.length);
-  ok(new Set(qs.map(q => q.q)).size >= 3, 'flera sorters frågor');
-  ok(qs.every(q => q.opts.length === 4 && q.opts.includes(q.right) && new Set(q.opts).size === 4), 'fyra unika svar där ett är rätt');
-  const tq = qs.find(q => q.text);
-  ok(!tq || !tq.text.includes(tq.right), 'kortnamnet döljs i texten');
-  w.location.hash = '#/quiz'; await waitFor(() => $('#qzGo'));
-  await waitFor(() => /7\/10/.test($('.quiz-board')?.textContent || ''));
-  ok(/Jonte/.test($('.quiz-board')?.textContent || ''), 'veckans topplista visar gruppen');
-  $('#qzGo').click();
-  for (let i = 0; i < 10; i++) {
-    await waitFor(() => $('[data-qo]'));
-    const q = w.viewQuiz.st.qs[w.viewQuiz.st.i];
-    const k = i < 8 ? q.opts.indexOf(q.right) : q.opts.findIndex(o => o !== q.right);
-    $(`[data-qo="${k}"]`).click(); await waitFor(() => $('#qzNext'));
-    if (i === 0) ok($('.quiz-opt.right'), 'rätt svar markeras');
-    $('#qzNext').click();
-  }
-  await waitFor(() => $('#qzGo'));
-  ok(/8\/10/.test(d.body.textContent) && /personbästa/.test(d.body.textContent), 'resultat 8/10 och personbästa');
-  ok(posts.some(p => p.key === 'quiz-' + w.isoWeek() && /8\/10/.test(p.text)), 'veckans bästa postas');
-  ok(/Du/.test($('.quiz-board').textContent) && $('.quiz-board li b').textContent === '8/10', 'du leder topplistan');
-  const n = posts.length; $('#qzGo').click();
-  for (let i = 0; i < 10; i++) { await waitFor(() => $('[data-qo]')); const q = w.viewQuiz.st.qs[w.viewQuiz.st.i]; $(`[data-qo="${q.opts.findIndex(o => o !== q.right)}"]`).click(); await waitFor(() => $('#qzNext')); $('#qzNext').click(); }
-  await waitFor(() => $('#qzGo'));
-  ok(posts.length === n, 'sämre resultat postas inte');
-  ok(!calls.some(c => c[0] === '/api/push' && /quiz/.test(c[2]?.args?.text || '')), 'quizet skickar ingen push');
+  // ---- quizet är borttaget ----
+  w.location.hash = '#/quiz'; await sleep(100);
+  ok(w.location.hash === '#/samling' && !d.querySelector('a[href="#/quiz"]'), 'quiz-adressen leder till samlingen och länken är borta');
+  ok(!w.BADGES?.some?.(b => b.id === 'quiz10'), 'inget quizmärke');
 
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? fails + ' FEL' : 'ALLT OK'); process.exit(fails ? 1 : 0);
