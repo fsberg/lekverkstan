@@ -10,5 +10,5 @@ window.LV_CONFIG = {
   TURNSTILE_SITEKEY: '0x4AAAAAAG17SZSHYS4MI-Ey',
   // Länk för frivilliga bidrag (t.ex. https://ko-fi.com/namn). Tom = ingen stöd-knapp visas.
   DONATE_URL: '',
-  SUPABASE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1yY3pzZ2xycmRidnBzaXlqdWJnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5NDM2MTAsImV4cCI6MjEwODUxOTYxMH0.3pWfShKGqGmPdc3Z1IeOyBoKrkp7TNAQeI03d1IIwpE',
+  SUPABASE_KEY: 'sb_publishable_DXJDL64kE2BYfi4W0sMNNw_L4HR6unH',
 };

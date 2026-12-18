@@ -13,7 +13,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
-const admin = createClient(URL_, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+// nya nycklar (sb_secret/sb_publishable) i första hand, gamla JWT-nycklar som reserv
+const envKey = (json: string, legacy: string): string => { try { const k = JSON.parse(Deno.env.get(json) || '{}').default; if (k) return k; } catch { /* gamla formatet */ } return Deno.env.get(legacy)!; };
+const admin = createClient(URL_, envKey('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 // nycklarna klistras in för hand: plocka ut själva nyckeln om mellanslag, radbrytningar eller citattecken följt med
 const key = (n: string, min: number) => (String(Deno.env.get(n) || '').match(new RegExp(`[A-Za-z0-9_-]{${min},}`)) || [''])[0];
 let vapidError = '';
@@ -46,7 +48,7 @@ Deno.serve(async req => {
   if (req.method !== 'POST') return json({ error: 'Bara POST' }, 405);
   if (vapidError) return json({ error: 'Notisnyckeln i Supabase är felaktig: ' + vapidError }, 500);
   const auth = req.headers.get('Authorization') || '';
-  const userDb = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const userDb = createClient(URL_, envKey('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY'), { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
   const { data: u } = await userDb.auth.getUser();
   if (!u?.user) return json({ error: 'Inte inloggad' }, 401);
   const me = u.user.id;

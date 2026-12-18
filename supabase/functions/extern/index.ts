@@ -13,7 +13,9 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+// nya nycklar (sb_secret/sb_publishable) i första hand, gamla JWT-nycklar som reserv
+const envKey = (json: string, legacy: string): string => { try { const k = JSON.parse(Deno.env.get(json) || '{}').default; if (k) return k; } catch { /* gamla formatet */ } return Deno.env.get(legacy)!; };
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, envKey('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 
 type Combo = { id: string; uses: { card: { name: string } }[]; produces: { feature: { name: string } }[]; description?: string; easyPrerequisites?: string; notablePrerequisites?: string; popularity?: number };
 const slimCombo = (c: Combo) => ({
