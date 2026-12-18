@@ -987,3 +987,11 @@ td.num, th.num, .g-date, .g-res { white-space: nowrap; }
 .or-line { display: flex; align-items: center; gap: .6rem; margin: .6rem 0 0 !important; }
 .or-line::before, .or-line::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .auth-box .ts:not(:empty) { display: flex; justify-content: center; margin: .4rem 0; }
+
+/* spelgrupper under Spela → Spelgrupp */
+.grp-manage { margin: .8rem 0 1rem; }
+.grp-manage > summary { cursor: pointer; list-style: none; }
+.grp-manage > summary::-webkit-details-marker { display: none; }
+.grp-manage > summary::after { content: "▾"; float: right; opacity: .6; }
+.grp-manage[open] > summary::after { content: "▴"; }
+.grp-manage[open] > summary { margin-bottom: .5rem; }

@@ -196,7 +196,7 @@
     if (link) {
       el.querySelector('[data-m=up]').click();
       fe.invite.value = link.toUpperCase();
-      say('Du är inbjuden till en grupp. Skapa ett konto här, eller välj Logga in om du redan har ett – då går du med i gruppen efteråt.');
+      say('Du är inbjuden till en spelgrupp. Skapa ett konto här, eller välj Logga in om du redan har ett – då går du med i spelgruppen efteråt.');
     }
     const rErr = redirectError();
     if (rErr) say(/Database error/i.test(rErr)

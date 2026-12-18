@@ -22,7 +22,7 @@ const waitFor = async (fn, ms = 4000) => { for (let i = 0; i < ms / 50 && !fn();
   const calls = [];
   w.LV_BACKEND = async (path, o = {}) => {
     calls.push((o.method || 'GET') + ' ' + path + (o.body ? ' ' + JSON.stringify(o.body) : ''));
-    if (path === '/api/state') return { decks: [{ id: 'd1', name: 'Test', format: 'commander', cards: [], created: 1, updated: 1 }], collection: {}, trade: {}, games: [], wishlist: [], loans: [], v3: true, v11: true, users: [], colmeta: {}, profile: { name: 'Stefan', email: 'x@y' }, cloud: true, settings: {} };
+    if (path === '/api/state') return { decks: [{ id: 'd1', name: 'Test', format: 'commander', cards: [], created: 1, updated: 1 }], collection: {}, trade: {}, games: [], wishlist: [], loans: [], v3: true, v7: true, v11: true, users: [], colmeta: {}, profile: { name: 'Stefan', email: 'x@y' }, cloud: true, settings: {} };
     if (path === '/api/groups' && !o.method) return groups;
     if (path === '/api/groups/join') { if (o.body.code !== 'ZZZZ-1111') throw new Error('Ingen grupp har den koden'); groups.push({ id: '22222222-2222-4222-8222-222222222222', name: 'Testarna', owner: 'x', code: '', mine: false, members: [{ id: 'x', name: 'Kalle', owner: true }, { id: 'me', name: 'Stefan', me: true }] }); return { id: 'x' }; }
     if (path === '/api/groups/11111111-1111-4111-8111-111111111111/kick') { groups[0].members = groups[0].members.filter(m => m.id !== o.body.user); return { ok: true }; }
@@ -33,7 +33,7 @@ const waitFor = async (fn, ms = 4000) => { for (let i = 0; i < ms / 50 && !fn();
   await sleep(300);
   w.location.hash = '#/lek/d1'; await waitFor(() => $('.tabs'));
   ok($('.tabs') && !$$('.tabs button').some(b => /Hitta kort/.test(b.textContent)), 'Hitta kort finns inte bland flikarna: ' + $$('.tabs button').map(b => b.textContent).join(','));
-  w.location.hash = '#/installningar'; await waitFor(() => $('[data-grp]'));
+  w.location.hash = '#/matcher/grupp'; await waitFor(() => $('[data-grp]'));
   ok($('[data-grp]') && /Lekverkstan/.test($('#groups').textContent) && /AB12-CD34/.test($('#groups').textContent), 'gruppen visas med kod');
   ok(/Oskar/.test($('#groups').textContent) && $$('[data-gkick]').length === 2, 'medlemmar + ta bort-knappar för de andra');
   $('[data-gkick="o"]').click(); await waitFor(() => !/Oskar/.test($('#groups').textContent));
@@ -41,7 +41,7 @@ const waitFor = async (fn, ms = 4000) => { for (let i = 0; i < ms / 50 && !fn();
   $('#gJoin').value = 'fel'; $('#gJoinGo').click(); await sleep(100);
   ok(groups.length === 1, 'fel kod ger inget');
   $('#gJoin').value = 'ZZZZ-1111'; $('#gJoinGo').click(); await waitFor(() => /Testarna/.test($('#groups').textContent));
-  ok(/Testarna/.test($('#groups').textContent) && /Lämna gruppen/.test($('#groups').textContent), 'gått med i Testarna, kan lämna');
+  ok(/Testarna/.test($('#groups').textContent) && /Lämna spelgruppen/.test($('#groups').textContent), 'gått med i Testarna, kan lämna');
   ok(calls.filter(c => c.startsWith('GET /api/state')).length >= 2, 'användarlistan hämtas om');
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? fails + ' FEL' : 'ALLT OK'); process.exit(fails ? 1 : 0);

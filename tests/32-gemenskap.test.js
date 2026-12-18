@@ -84,7 +84,7 @@ const inQ = (back, day) => { const d = new Date(now.getFullYear(), q * 3 - back 
   ok(rec.some(r => /Längsta match\s*Jonte\s*95 min/.test(r)) && rec.some(r => /Snabbaste seger\s*Kalle\s*22 min/.test(r)) && rec.some(r => /i rad\s*Jonte\s*3 i rad/.test(r)), 'rekord: ' + rec.join(' | '));
   const badges = $$('.badge-tile.got').map(b => b.textContent);
   ok(badges.some(t => /Första segern/.test(t)) && badges.some(t => /Het/.test(t)), 'mina märken: ' + badges.length);
-  ok(/Gruppen/.test($('#grpL').textContent) && /👑/.test($('#grpL').textContent), 'Jonte har Kung av bordet (vann mot 4 andra)');
+  ok(/Spelgruppen/.test($('#grpL').textContent) && /👑/.test($('#grpL').textContent), 'Jonte har Kung av bordet (vann mot 4 andra)');
 
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? fails + ' FEL' : 'ALLT OK'); process.exit(fails ? 1 : 0);

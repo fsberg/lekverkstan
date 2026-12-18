@@ -742,7 +742,7 @@ function viewDeck(id) {
       <a href="#/" class="icon-btn" aria-label="Tillbaka">←</a>
       <input type="text" id="deckName" value="${esc(deck.name)}" style="font-size:1.3rem;font-weight:700;flex:1;min-width:180px;border-color:transparent;background:transparent">
       <select id="deckFormat"><option value="commander" ${deck.format === 'commander' ? 'selected' : ''}>Commander</option><option value="modern" ${deck.format === 'modern' ? 'selected' : ''}>Modern</option></select>
-      ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Utforska för dem i dina grupper.' : 'Publika lekar syns för alla inloggade under Utforska.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
+      ${S.cloud ? `<label class="small row" title="${S.v11 ? 'Publika lekar syns under Utforska för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Utforska.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
       ${S.v6 ? `<label class="small row" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
       <button class="btn small" id="deckMore" aria-label="Fler val" title="Jämför, exportera, radera">⋯ Mer</button>
     </div>
@@ -2129,11 +2129,10 @@ function viewSettings() {
       <div class="themes dots" role="group" aria-label="Färgtema">${COLOR_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}<span class="themes-sep" aria-hidden="true"></span>${GUILD_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="Gillet ${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}</div>
       <label class="chk"><input type="checkbox" id="helpAll" ${helpOpen() ? 'checked' : ''}> Visa förklaringar direkt i stället för bakom ⓘ</label></div>
     ${S.cloud ? `<div class="card"><h2>Ditt namn</h2>
-      <p class="small muted">Syns för ${S.v11 ? 'dem i dina grupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren. Du är inloggad som ${esc(S.profile.email || '')}.</p>
+      <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren. Du är inloggad som ${esc(S.profile.email || '')}.</p>
       <div class="row"><input type="text" id="dispName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1" value="${esc(S.profile.name || '')}"><button class="btn primary" id="saveName">Spara</button></div></div>` : ''}
-    ${S.cloud && S.v11 ? `<div class="card"><h2>Grupper</h2>
-      <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en grupp med. Bjud in någon genom att skicka gruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
-      <div id="groups"><p class="small muted">Laddar grupper…</p></div></div>` : ''}
+    ${S.cloud && S.v11 ? `<div class="card"><h2>Spelgrupper</h2>
+      <p class="small muted">Skapa, gå med i och bjud in till spelgrupper under <a href="#/matcher/grupp">Spela → Spelgrupp</a>.</p></div>` : ''}
     ${S.cloud && S.v16 ? `<div class="card"><h2>Notiser</h2><div id="pushBox"><p class="small muted">Kollar…</p></div></div>` : ''}
     ${S.cloud && S.v8 ? `<div class="card"><h2>Bytesförslag</h2>
       <p class="small muted">Den som har ett kort till byte som saknas i dina lekar eller står på din önskelista får se det under Bytesförslag. Inget annat i din samling eller önskelista visas.</p>
@@ -2158,7 +2157,7 @@ function viewSettings() {
       <p class="small muted">Vad som sparas om dig, vilka tjänster appen använder och vem som står bakom.</p>
       <a class="btn" href="#/om">Om appen och integritet</a>${donateUrl() ? ` <a class="btn" href="${esc(donateUrl())}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}</div>
     ${S.cloud ? `<div class="card"><h2>Radera mitt konto</h2>
-      <p class="small muted">Tar bort ditt konto och allt ditt för gott: lekar, samling, önskelista, utlånat, spellogg, notiser och namn. Grupper du äger går vidare till den som varit med längst. Ladda gärna ner en säkerhetskopia först.</p>
+      <p class="small muted">Tar bort ditt konto och allt ditt för gott: lekar, samling, önskelista, utlånat, spellogg, notiser och namn. Spelgrupper du äger går vidare till den som varit med längst. Ladda gärna ner en säkerhetskopia först.</p>
       <button class="btn danger" id="delMe">Radera mitt konto…</button></div>` : ''}
   </div>`;
   $('#helpAll').onchange = e => { try { localStorage.setItem('lv-help', e.target.checked ? '1' : '0'); } catch {} render(); };
@@ -2177,7 +2176,6 @@ function viewSettings() {
     try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, wants: e.target.checked } }); S.profile.wants = e.target.checked; toast(e.target.checked ? 'Kompisar med kort till byte ser nu vad du saknar' : 'Det du saknar delas inte längre'); }
     catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
   };
-  if ($('#groups')) renderGroups();
   if ($('#pushBox')) renderPush($('#pushBox'));
   if ($('#delMe')) $('#delMe').onclick = deleteMe;
   if ($('#saveName')) $('#saveName').onclick = async () => {
@@ -2203,11 +2201,11 @@ function viewAbout() {
     <div class="card"><h2>Det här sparas om dig</h2>
       <ul class="small">
         <li><b>Konto:</b> din e-postadress och ett krypterat lösenord, för inloggningen. Loggar du in med Discord eller Google får vi bara din e-post och ditt namn därifrån, aldrig ditt lösenord.</li>
-        <li><b>Det du lägger in:</b> lekar, samling, önskelista, utlånat, spellogg, grupper, spelkvällar, bokningar och ditt visningsnamn.</li>
+        <li><b>Det du lägger in:</b> lekar, samling, önskelista, utlånat, spellogg, spelgrupper, spelkvällar, bokningar och ditt visningsnamn.</li>
         <li><b>Notiser:</b> om du slår på dem sparas en adress från din webbläsares notistjänst så att vi kan skicka till den.</li>
         <li><b>På din enhet:</b> inställningar, tema och sparade kortdata ligger i webbläsarens lagring. Det är inga spårningskakor.</li>
       </ul>
-      <p class="small">Datan ligger hos <b>Supabase</b> på servrar i Irland (EU). Dina lekar och din samling är privata. Det du själv väljer att dela, som publika lekar, kort till byte, matcher och flödet, syns bara för dem du delar en grupp med. Butikspriserna sparas utan koppling till vem som frågade.</p>
+      <p class="small">Datan ligger hos <b>Supabase</b> på servrar i Irland (EU). Dina lekar och din samling är privata. Det du själv väljer att dela, som publika lekar, kort till byte, matcher och flödet, syns bara för dem du delar en spelgrupp med. Butikspriserna sparas utan koppling till vem som frågade.</p>
       <p class="small">Vi säljer aldrig data och lämnar inte ut den till någon. Du kan ladda ner allt ditt som en fil under <a href="#/installningar">Inställningar → Säkerhetskopia</a>${S.cloud ? ' och radera ditt konto och allt ditt under <a href="#/installningar">Inställningar → Radera mitt konto</a>' : ''}.</p></div>
     <div class="card"><h2>Tjänster appen hämtar från</h2>
       <p class="small muted">De här tjänsterna får en vanlig webbförfrågan från din webbläsare (och ser alltså din IP-adress), men inget om ditt konto.</p>
@@ -2242,20 +2240,21 @@ async function deleteMe() {
 async function renderGroups() {
   const box = $('#groups'); if (!box) return;
   let gs;
-  try { gs = await api('/api/groups'); } catch (e) { box.innerHTML = `<p class="bad small">Kunde inte ladda grupperna: ${esc(e.message)}</p>`; return; }
+  try { gs = await api('/api/groups'); } catch (e) { box.innerHTML = `<p class="bad small">Kunde inte ladda spelgrupperna: ${esc(e.message)}</p>`; return; }
   if (!document.body.contains(box)) return;
+  if (!gs.length) box.closest('details')?.setAttribute('open', '');
   const who = u => esc(u.name || 'Utan namn') + (u.me ? ' (du)' : '') + (u.owner ? ' ★' : '');
   box.innerHTML = `${gs.length ? gs.map(g => `<div class="card" data-grp="${g.id}" style="padding:.6rem .8rem;margin:.5rem 0">
       <div class="row"><b style="flex:1">${esc(g.name)}</b><span class="small muted">${g.members.length} ${g.members.length === 1 ? 'medlem' : 'medlemmar'}${g.mine ? ' · du är ägare' : ''}</span></div>
-      <div class="row small" style="flex-wrap:wrap;gap:.3rem;margin:.4rem 0">${g.members.map(u => `<span class="pill">${who(u)}${g.mine && !u.me ? ` <button class="icon-btn" data-gkick="${u.id}" data-gname="${esc(u.name || 'Utan namn')}" title="Ta bort ur gruppen" style="padding:0 .2rem">✕</button>` : ''}</span>`).join('')}</div>
+      <div class="row small" style="flex-wrap:wrap;gap:.3rem;margin:.4rem 0">${g.members.map(u => `<span class="pill">${who(u)}${g.mine && !u.me ? ` <button class="icon-btn" data-gkick="${u.id}" data-gname="${esc(u.name || 'Utan namn')}" title="Ta bort ur spelgruppen" style="padding:0 .2rem">✕</button>` : ''}</span>`).join('')}</div>
       ${g.mine ? `<div class="row small" style="flex-wrap:wrap">Kod: <code style="font-size:1rem;letter-spacing:.05em">${esc(g.code)}</code>
         <button class="btn small primary" data-glink="${esc(g.code)}">${navigator.share ? 'Dela länk' : 'Kopiera länk'}</button><button class="btn small" data-gcopy="${esc(g.code)}">Kopiera kod</button><button class="btn small" data-gnew title="Den gamla koden slutar gälla. De som redan är med stannar kvar.">Ny kod</button>
         <button class="btn small" data-gren>Byt namn</button><span class="spacer"></span><button class="btn small" data-gleave>Lämna</button><button class="btn danger small" data-gdel>Radera</button></div>
         ${S.v12 ? `<label class="chk small"><input type="checkbox" data-gsignup ${g.signup ? 'checked' : ''}> Länken och koden får skapa nya konton (stäng av om de spridits för långt)</label>` : ''}`
-      : `<div class="row small"><span class="spacer"></span><button class="btn small" data-gleave>Lämna gruppen</button></div>`}
-    </div>`).join('') : '<p class="small"><b>Du är inte med i någon grupp än.</b> Ingen annan ser något av ditt, och du ser bara ditt eget.</p>'}
+      : `<div class="row small"><span class="spacer"></span><button class="btn small" data-gleave>Lämna spelgruppen</button></div>`}
+    </div>`).join('') : '<p class="small"><b>Du är inte med i någon spelgrupp än.</b> Ingen annan ser något av ditt, och du ser bara ditt eget.</p>'}
     <div class="row" style="margin-top:.5rem"><input type="text" id="gJoin" maxlength="12" placeholder="Kod, t.ex. A1B2-C3D4" style="flex:1;min-width:140px;text-transform:uppercase"><button class="btn" id="gJoinGo">Gå med</button></div>
-    <div class="row" style="margin-top:.4rem"><input type="text" id="gName" maxlength="40" placeholder="Namn på ny grupp" style="flex:1;min-width:140px"><button class="btn" id="gNew">Skapa grupp</button></div>`;
+    <div class="row" style="margin-top:.4rem"><input type="text" id="gName" maxlength="40" placeholder="Namn på ny spelgrupp" style="flex:1;min-width:140px"><button class="btn" id="gNew">Skapa spelgrupp</button></div>`;
   const after = async msg => {
     toast(msg, 3500);
     // andras saker kan ha blivit synliga eller försvunnit
@@ -2264,9 +2263,9 @@ async function renderGroups() {
     renderGroups();
   };
   const run = async (f, msg) => { try { await f(); await after(msg); } catch (e) { toast(e.message, 4500); } };
-  $('#gJoinGo').onclick = () => { const code = $('#gJoin').value.trim(); if (code) run(() => api('/api/groups/join', { method: 'POST', body: { code } }), 'Du är med i gruppen'); };
+  $('#gJoinGo').onclick = () => { const code = $('#gJoin').value.trim(); if (code) run(() => api('/api/groups/join', { method: 'POST', body: { code } }), 'Du är med i spelgruppen'); };
   $('#gJoin').onkeydown = e => { if (e.key === 'Enter') $('#gJoinGo').click(); };
-  $('#gNew').onclick = () => { const name = $('#gName').value.trim(); if (!name) return toast('Skriv ett namn på gruppen'); run(() => api('/api/groups', { method: 'POST', body: { name } }), 'Gruppen är skapad. Ge koden till dem du vill bjuda in.'); };
+  $('#gNew').onclick = () => { const name = $('#gName').value.trim(); if (!name) return toast('Skriv ett namn på spelgruppen'); run(() => api('/api/groups', { method: 'POST', body: { name } }), 'Spelgruppen är skapad. Ge koden till dem du vill bjuda in.'); };
   box.onchange = e => {
     const c = e.target.closest('[data-gsignup]'), card = e.target.closest('[data-grp]'); if (!c || !card) return;
     run(() => api(`/api/groups/${card.dataset.grp}`, { method: 'PUT', body: { signup: c.checked } }), c.checked ? 'Länken kan skapa nya konton' : 'Länken fungerar nu bara för den som redan har konto');
@@ -2282,11 +2281,11 @@ async function renderGroups() {
       return;
     }
     if (t.dataset.gcopy) { try { await navigator.clipboard.writeText(t.dataset.gcopy); toast('Koden är kopierad'); } catch { toast(t.dataset.gcopy); } return; }
-    if (t.dataset.gkick) { if (confirm(`Ta bort ${t.dataset.gname} ur ${g.name}?`)) run(() => api(`/api/groups/${id}/kick`, { method: 'POST', body: { user: t.dataset.gkick } }), `${t.dataset.gname} är borttagen ur gruppen`); return; }
+    if (t.dataset.gkick) { if (confirm(`Ta bort ${t.dataset.gname} ur ${g.name}?`)) run(() => api(`/api/groups/${id}/kick`, { method: 'POST', body: { user: t.dataset.gkick } }), `${t.dataset.gname} är borttagen ur spelgruppen`); return; }
     if ('gnew' in t.dataset) { if (confirm('Skapa en ny kod? Den gamla slutar gälla, men de som redan är med stannar kvar.')) run(() => api(`/api/groups/${id}`, { method: 'PUT', body: { newCode: true } }), 'Ny kod skapad'); return; }
-    if ('gren' in t.dataset) { const n = prompt('Nytt namn på gruppen:', g.name); if (n && n.trim()) run(() => api(`/api/groups/${id}`, { method: 'PUT', body: { name: n.trim() } }), 'Namnet är bytt'); return; }
-    if ('gleave' in t.dataset) { if (confirm(`Lämna ${g.name}? ${g.mine && g.members.length > 1 ? 'Den som varit med längst blir ny ägare. ' : ''}Ni ser inte längre varandras saker om ni inte delar en annan grupp.`)) run(() => api(`/api/groups/${id}/leave`, { method: 'POST' }), 'Du har lämnat gruppen'); return; }
-    if ('gdel' in t.dataset) { if (confirm(`Radera ${g.name} för alla ${g.members.length} medlemmar? Ingen förlorar sina lekar eller kort, men ni slutar se varandras saker.`)) run(() => api(`/api/groups/${id}`, { method: 'DELETE' }), 'Gruppen är raderad'); }
+    if ('gren' in t.dataset) { const n = prompt('Nytt namn på spelgruppen:', g.name); if (n && n.trim()) run(() => api(`/api/groups/${id}`, { method: 'PUT', body: { name: n.trim() } }), 'Namnet är bytt'); return; }
+    if ('gleave' in t.dataset) { if (confirm(`Lämna ${g.name}? ${g.mine && g.members.length > 1 ? 'Den som varit med längst blir ny ägare. ' : ''}Ni ser inte längre varandras saker om ni inte delar en annan spelgrupp.`)) run(() => api(`/api/groups/${id}/leave`, { method: 'POST' }), 'Du har lämnat spelgruppen'); return; }
+    if ('gdel' in t.dataset) { if (confirm(`Radera ${g.name} för alla ${g.members.length} medlemmar? Ingen förlorar sina lekar eller kort, men ni slutar se varandras saker.`)) run(() => api(`/api/groups/${id}`, { method: 'DELETE' }), 'Spelgruppen är raderad'); }
   };
 }
 
@@ -2296,14 +2295,14 @@ async function viewJoinLink(code) {
   setNav('');
   code = String(code || '').toUpperCase().slice(0, 20);
   const box = $('#app');
-  if (!S.cloud || !S.v11) { box.innerHTML = '<div class="card empty">Grupper finns bara i molnversionen.</div>'; return; }
+  if (!S.cloud || !S.v11) { box.innerHTML = '<div class="card empty">Spelgrupper finns bara i molnversionen.</div>'; return; }
   box.innerHTML = '<p class="muted">Kollar inbjudan…</p>';
   const gs = await api('/api/groups').catch(() => []);
   const have = gs.find(g => g.code === code);
-  if (have) { toast(`Du är med i ${have.name}`, 3500); location.replace('#/installningar'); return; }
-  box.innerHTML = `<div class="card" style="max-width:480px;margin:1rem auto"><h1>Inbjudan till en grupp</h1>
-    <p>Du har fått en inbjudan med koden <code>${esc(code)}</code>. I gruppen ser ni varandras publika lekar, bytesbörsen, spelkvällar och topplistan.</p>
-    <p class="row"><a class="btn" href="#/">Inte nu</a><span class="spacer"></span><button class="btn primary" id="jlGo">Gå med i gruppen</button></p></div>`;
+  if (have) { toast(`Du är med i ${have.name}`, 3500); location.replace('#/matcher/grupp'); return; }
+  box.innerHTML = `<div class="card" style="max-width:480px;margin:1rem auto"><h1>Inbjudan till en spelgrupp</h1>
+    <p>Du har fått en inbjudan med koden <code>${esc(code)}</code>. I spelgruppen ser ni varandras publika lekar, bytesbörsen, spelkvällar och topplistan.</p>
+    <p class="row"><a class="btn" href="#/">Inte nu</a><span class="spacer"></span><button class="btn primary" id="jlGo">Gå med i spelgruppen</button></p></div>`;
   $('#jlGo').onclick = async () => {
     $('#jlGo').disabled = true;
     try {
@@ -2311,8 +2310,8 @@ async function viewJoinLink(code) {
       S.publicDecks = null; S.trades = null; S.events = null; S.groups = null; S.wants = null;
       try { const st = await api('/api/state'); S.users = st.users; } catch {}
       const g = (await api('/api/groups').catch(() => [])).find(x => x.code === code);
-      toast(g ? `Välkommen till ${g.name}!` : 'Du är med i gruppen', 3500);
-      location.replace('#/installningar');
+      toast(g ? `Välkommen till ${g.name}!` : 'Du är med i spelgruppen', 3500);
+      location.replace('#/matcher/grupp');
     } catch (e) { toast(e.message, 4500); $('#jlGo').disabled = false; }
   };
 }
@@ -2330,7 +2329,7 @@ const groupPills = uid => (S.groups || []).length > 1 ? groupsOf(uid).map(g => `
 function groupFilterHtml() {
   if ((S.groups || []).length < 2) return '';
   if (viewExplore.grp && !S.groups.some(g => g.id === viewExplore.grp)) viewExplore.grp = '';
-  return `<select id="grpF" aria-label="Visa grupp"><option value="">Alla grupper</option>${S.groups.map(g => `<option value="${g.id}" ${viewExplore.grp === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>`;
+  return `<select id="grpF" aria-label="Visa spelgrupp"><option value="">Alla spelgrupper</option>${S.groups.map(g => `<option value="${g.id}" ${viewExplore.grp === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>`;
 }
 
 // ---------- delat: bytesbörs och publika lekar ----------
@@ -2449,7 +2448,7 @@ function viewExplore(sub) {
         <div class="body"><b>${esc(d.name)}</b><div class="muted small">av ${esc(d.ownerName)} ${groupPills(d.owner)}</div>
         <div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span><span class="pill">${deckTotal(d)} kort</span></div>
         <div class="ownbar" title="Du äger ${Math.round(share * 100)} % av korten"><div style="width:${share * 100}%"></div></div><div class="muted small">Du äger ${Math.round(share * 100)} %</div></div></a>`;
-    }).join('')}</div>` : S.publicDecks.length ? '<div class="card empty">Ingen i den gruppen har en publik lek än.</div>' : '<div class="card empty">Inga publika lekar än. Bocka i <b>Publik</b> på en av dina lekar så syns den här för alla.</div>';
+    }).join('')}</div>` : S.publicDecks.length ? '<div class="card empty">Ingen i den spelgruppen har en publik lek än.</div>' : '<div class="card empty">Inga publika lekar än. Bocka i <b>Publik</b> på en av dina lekar så syns den här för alla.</div>';
     return;
   }
   if (sub === 'bokningar') return tabBookings(ex);
@@ -3169,7 +3168,7 @@ function viewQuiz() {
     $('#app').innerHTML = `${head}<div class="grid cols-2" style="margin-top:1rem">
       <div class="card">${st?.done ? `<h2>${st.score}/10 ${st.score === 10 ? '🏆' : st.score >= 7 ? '🎉' : st.score >= 4 ? '👍' : '😅'}</h2><p>${st.score === 10 ? 'Perfekt! Du kan din samling utan och innan.' : st.score >= 7 ? 'Riktigt bra!' : st.score >= 4 ? 'Helt okej. En gång till?' : 'Det där var svårt. En gång till?'}${st.newBest ? ' <b>Nytt personbästa!</b>' : ''}</p>` : `<h2>Hur väl känner du din samling?</h2><p class="small">Tio frågor om korten du äger: vad de kostar, vilket som är dyrast, vilket set de kommer från och vilket kort som har en viss text.</p>`}
         ${enough ? `<button class="btn primary" id="qzGo">${st?.done ? 'Spela igen' : 'Starta quizet'}</button>` : '<p class="muted">Lägg in minst ett tiotal kort i samlingen först.</p>'}</div>
-      <div class="card"><h2>Veckans topplista</h2>${board.length ? `<ol class="quiz-board">${board.map(b => `<li><span>${esc(b.who)}</span><b>${b.p}/10</b></li>`).join('')}</ol>` : `<p class="muted small">${S.cloud && S.v15 ? 'Ingen i gruppen har spelat den här veckan än.' : 'Topplistan syns när du är inloggad.'}</p>`}
+      <div class="card"><h2>Veckans topplista</h2>${board.length ? `<ol class="quiz-board">${board.map(b => `<li><span>${esc(b.who)}</span><b>${b.p}/10</b></li>`).join('')}</ol>` : `<p class="muted small">${S.cloud && S.v15 ? 'Ingen i spelgruppen har spelat den här veckan än.' : 'Topplistan syns när du är inloggad.'}</p>`}
         <p class="muted small">Varje persons bästa resultat den här veckan (${esc(week.replace('-v', ', vecka '))}). Alla får egna frågor från sin egen samling.</p></div></div>`;
     $('#qzGo') && ($('#qzGo').onclick = () => { viewQuiz.st = { qs: quizQuestions(10), i: 0, score: 0, picked: null }; render(); });
     return;
@@ -4267,7 +4266,7 @@ function tabLeader(el) {
       <div class="grid cols-2" style="margin-top:1rem">
         <div class="grid" style="align-content:start">
           ${past.length ? `<div class="card"><h2>Säsongsvinnare</h2><table class="small"><tbody>${past.map(x => `<tr><td>${esc(seasonName(x.k))}</td><td>🏆 <b>${esc(x.top.name)}</b></td><td class="num muted">${x.top.win} segrar</td></tr>`).join('')}</tbody></table></div>` : ''}
-          ${rec.length ? `<div class="card"><h2>Gruppens rekord</h2><table class="small records"><tbody>${rec.map(([ic, what, who, val, when]) => `<tr><td>${ic}</td><td>${esc(what)}</td><td><b>${esc(who)}</b><div class="muted">${esc(val)}${when ? ' · ' + esc(when) : ''}</div></td></tr>`).join('')}</tbody></table><p class="muted small">Genom alla säsonger, bland dem som delar sina matcher. Matchlängd finns för matcher spelade med livräknaren.</p></div>` : ''}
+          ${rec.length ? `<div class="card"><h2>Spelgruppens rekord</h2><table class="small records"><tbody>${rec.map(([ic, what, who, val, when]) => `<tr><td>${ic}</td><td>${esc(what)}</td><td><b>${esc(who)}</b><div class="muted">${esc(val)}${when ? ' · ' + esc(when) : ''}</div></td></tr>`).join('')}</tbody></table><p class="muted small">Genom alla säsonger, bland dem som delar sina matcher. Matchlängd finns för matcher spelade med livräknaren.</p></div>` : ''}
         </div>
         ${badgesCard(all)}
       </div>`;
@@ -4287,7 +4286,7 @@ function pushSend(kind, args = {}, to = []) {
   if (!S.cloud || !S.v16 || S.offline) return;
   api('/api/push', { method: 'POST', body: { kind, args, to } }).catch(() => {});
 }
-const PUSH_KINDS = [['event', 'Nya spelkvällar i gruppen'], ['tour', 'Inbjudningar till turneringar'], ['booking', 'Bokningar av kort och svar på dina'], ['feed', 'Allt i aktivitetsflödet (nya lekar, segrar i rad, märken)']];
+const PUSH_KINDS = [['event', 'Nya spelkvällar i spelgruppen'], ['tour', 'Inbjudningar till turneringar'], ['booking', 'Bokningar av kort och svar på dina'], ['feed', 'Allt i aktivitetsflödet (nya lekar, segrar i rad, märken)']];
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -4304,7 +4303,7 @@ async function renderPush(box) {
   if (Notification.permission === 'denied') { box.innerHTML = '<p class="small warn">Notiser är blockerade för Manakeep. Tillåt dem i webbläsarens eller telefonens inställningar och ladda om sidan.</p>'; return; }
   const sub = await pushSub();
   if (!sub) {
-    box.innerHTML = `<p class="small">Få en notis på den här enheten när något händer i gruppen, även när appen är stängd.</p><button class="btn primary" id="pushOn">🔔 Slå på notiser</button>`;
+    box.innerHTML = `<p class="small">Få en notis på den här enheten när något händer i spelgruppen, även när appen är stängd.</p><button class="btn primary" id="pushOn">🔔 Slå på notiser</button>`;
     $('#pushOn', box).onclick = async () => {
       $('#pushOn', box).disabled = true;
       try {
@@ -4465,10 +4464,10 @@ function tabActivity(el) {
     el.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0">Aktivitet</h2><span class="spacer"></span>
         <label class="small"><input type="checkbox" id="shareAct" ${S.profile.activity !== false ? 'checked' : ''}> Dela min aktivitet</label></div>
       ${list.length ? `<ul class="feed">${list.slice(0, 30).map(a => `<li><span class="feed-ic">${(/^quiz-/.test(a.key || '') ? '🎯' : /^mvp-/.test(a.key || '') ? '⭐' : /^nem-/.test(a.key || '') ? '😈' : '') || { deck: '🛠', streak: '🔥', cards: '📦', badge: '🏅', win: '🏆' }[a.kind] || '•'}</span><span><b>${esc(nameOf(a.owner))}</b> ${esc(a.text)}</span><span class="spacer"></span><span class="muted small">${esc(ago(a.created))}</span></li>`).join('')}</ul>`
-        : '<p class="muted small">Här syns när någon i gruppen bygger en lek, vinner flera i rad, lägger in kort eller får ett märke.</p>'}
-      <p class="muted small">Bara gruppen ser flödet. Stänger du av delningen syns inget nytt från dig.</p></div>`;
+        : '<p class="muted small">Här syns när någon i spelgruppen bygger en lek, vinner flera i rad, lägger in kort eller får ett märke.</p>'}
+      <p class="muted small">Bara spelgruppen ser flödet. Stänger du av delningen syns inget nytt från dig.</p></div>`;
     $('#shareAct', el).onchange = async e => {
-      try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, activity: e.target.checked } }); S.profile.activity = e.target.checked; toast(e.target.checked ? 'Din aktivitet syns för gruppen' : 'Din aktivitet delas inte längre'); }
+      try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, activity: e.target.checked } }); S.profile.activity = e.target.checked; toast(e.target.checked ? 'Din aktivitet syns för spelgruppen' : 'Din aktivitet delas inte längre'); }
       catch (err) { e.target.checked = !e.target.checked; toast('Kunde inte spara: ' + err.message, 4000); }
     };
   };
@@ -4482,7 +4481,7 @@ function badgesCard(rows) {
   return `<div class="card"><h2>Märken</h2>
     <p class="small">Du har <b>${mine.size}</b> av ${BADGES.length}.</p>
     <div class="badges">${BADGES.map(b => `<div class="badge-tile ${mine.has(b.id) ? 'got' : ''}" title="${esc(b.desc)}"><span class="badge-ic">${b.icon}</span><b>${esc(b.name)}</b><span class="muted small">${esc(b.desc)}</span></div>`).join('')}</div>
-    ${others.length ? `<h3>Gruppen</h3><table class="small"><tbody>${others.map(o => `<tr><td>${esc(o.p)}</td><td>${o.b.map(b => `<span title="${esc(b.name)}">${b.icon}</span>`).join(' ')}</td><td class="num muted">${o.b.length}</td></tr>`).join('')}</tbody></table>
+    ${others.length ? `<h3>Spelgruppen</h3><table class="small"><tbody>${others.map(o => `<tr><td>${esc(o.p)}</td><td>${o.b.map(b => `<span title="${esc(b.name)}">${b.icon}</span>`).join(' ')}</td><td class="num muted">${o.b.length}</td></tr>`).join('')}</tbody></table>
       <p class="muted small">Andras märken räknas ur matcherna de delar i topplistan.</p>` : ''}</div>`;
 }
 
@@ -4582,11 +4581,14 @@ function tabEvents(el) {
     }
   });
 }
-// Grupp: spelkvällar och topplistan på samma sida
+// Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('matcher');
-  $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
+  $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
+    <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en spelgrupp med. Bjud in någon genom att skicka spelgruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
+    <div id="groups"><p class="small muted">Laddar spelgrupper…</p></div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
   if (S.v15) tabActivity($('#grpA'));
+  if ($('#groups')) renderGroups();
   tabEvents($('#grpE')); tabLeader($('#grpL'));
 }
 function viewTourPage() {
@@ -4594,7 +4596,7 @@ function viewTourPage() {
   $('#app').innerHTML = `<div class="row"><h1>Spela</h1></div>${gameTabs('turnering')}<div id="grp" style="margin-top:1rem"></div>`;
   tabTour($('#grp'));
 }
-const gameTabs = sub => `<div class="tabs">${[['liv', 'Livräknare', '#/liv'], ['', 'Matcher', '#/matcher'], ['turnering', 'Turnering', '#/matcher/turnering'], ...(S.cloud && S.v7 ? [['grupp', 'Grupp', '#/matcher/grupp']] : [])].map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}${k === 'liv' && lifeState()?.players ? ' ●' : ''}</a>`).join('')}</div>`;
+const gameTabs = sub => `<div class="tabs">${[['liv', 'Livräknare', '#/liv'], ['', 'Matcher', '#/matcher'], ['turnering', 'Turnering', '#/matcher/turnering'], ...(S.cloud && S.v7 ? [['grupp', 'Spelgrupp', '#/matcher/grupp']] : [])].map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}${k === 'liv' && lifeState()?.players ? ' ●' : ''}</a>`).join('')}</div>`;
 
 function render() {
   const h = location.hash.slice(1) || '/';
