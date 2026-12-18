@@ -595,15 +595,16 @@ async function refreshPrintPrices() {
   if (location.hash.startsWith('#/samling')) render();
 }
 
-function buyLinks(name) {
+// other: bara butikerna som inte redan kollas automatiskt (Cardmarket och Svenska Magic)
+function buyLinks(name, other = false) {
   const q = encodeURIComponent(name);
   const sm = S.settings.svenskaMagicUrl || 'https://www.svenskamagic.com/';
   // group=1 slår ihop alla versioner till en rad hos Svenska Magic, vi vill se alla
   const smUrl = (sm.includes('{q}') ? sm.replace('{q}', q) : sm).replace(/&group=1\b/, '');
-  return `<a href="https://www.alaragames.se/search?q=${q}" target="_blank" rel="noopener">Alara</a>
+  return `${other ? '' : `<a href="https://www.alaragames.se/search?q=${q}" target="_blank" rel="noopener">Alara</a>`}
     <a href="https://www.cardmarket.com/en/Magic/Products/Search?searchString=${q}" target="_blank" rel="noopener">Cardmarket</a>
     <a href="${esc(smUrl)}" target="_blank" rel="noopener" data-copy="${esc(sm.includes('{q}') ? '' : name)}">Svenska Magic</a>
-    <a href="https://manatorsk.com/collections/mtg-loskort" target="_blank" rel="noopener" data-copy="${esc(name)}" title="Öppnar Manatorsks lösa kort och kopierar kortnamnet – klistra in i sökrutan">Manatorsk</a>`;
+    ${other ? '' : `<a href="https://manatorsk.com/collections/mtg-loskort" target="_blank" rel="noopener" data-copy="${esc(name)}" title="Öppnar Manatorsks lösa kort och kopierar kortnamnet – klistra in i sökrutan">Manatorsk</a>`}`;
 }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-copy]');
@@ -1820,7 +1821,7 @@ function tabBuy(deck, tab) {
             const fr = offers[m.name.toLowerCase()] || [], od = ordOf(deck, m.name);
             return `<tr data-name="${esc(m.name)}" class="${m.toBuy ? '' : 'ordered'}"><td class="b-chk"><input type="checkbox" data-sel ${sel.has(m.name) ? 'checked' : ''} aria-label="Välj ${esc(m.name)}"></td><td class="b-name"><span data-img="${esc(info?.image || '')}">${esc(m.name)}</span><div class="muted small">ca ${krE(info?.eur)}${inBuilt[m.name] ? ` · du har kortet i ${esc(inBuilt[m.name])}` : ''}</div>
                 ${m.ordered ? `<div class="small ord-tag">📦 Beställt ${m.ordered} från <b>${esc(od.from)}</b>${od.at ? ` · ${esc(od.at)}` : ''}${m.toBuy ? ` · ${m.toBuy} kvar att köpa` : ''}</div>` : ''}</td>
-              <td class="num b-n">${m.missing}</td><td class="b-al">${cell}</td>${S.cloud ? `<td class="small b-fr">${fr.map(t => `<div title="Till byte">⇄ ${esc(t.ownerName)} har ${t.qty}</div>`).join('') || '<span class="muted">–</span>'}</td>` : ''}<td class="b-links"><div class="links">${buyLinks(m.name).replace(/<a href="https:\/\/www\.alaragames[^>]*>Alara<\/a>/, '')}</div></td>
+              <td class="num b-n">${m.missing}</td><td class="b-al">${cell}</td>${S.cloud ? `<td class="small b-fr">${fr.map(t => `<div title="Till byte">⇄ ${esc(t.ownerName)} har ${t.qty}</div>`).join('') || '<span class="muted">–</span>'}</td>` : ''}<td class="b-links"><div class="links">${buyLinks(m.name, true)}</div></td>
               <td class="b-act"><div class="row" style="gap:.3rem;flex-wrap:nowrap">${m.ordered ? `<button class="btn small" data-arrived title="Beställningen har kommit – läggs i samlingen">Kommit ✓</button><button class="icon-btn" data-unord title="Ångra beställt">✕</button>` : `<button class="btn small" data-ord title="Markera som beställt">Beställt…</button><button class="btn small" data-got title="Jag har köpt/fått kortet">Har ✓</button>`}</div></td></tr>`;
           }).join('')}</tbody></table></div>
       </div>
