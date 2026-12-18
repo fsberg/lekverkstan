@@ -1151,3 +1151,43 @@ input[type=checkbox]:checked { animation: pop .2s ease-out; }
   .clist .q { width: 1rem; }
 }
 .in-lek { max-width: 7.5rem; }
+
+/* ---------- Bygg från samlingen ---------- */
+.bd-step { margin-top: 1rem; }
+.bd-step h2, #poolBox h2 { display: flex; align-items: center; gap: .5rem; }
+.step { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent); color: var(--bg); font: 700 .85rem/1 system-ui, sans-serif; flex: none; }
+.bd-cmds { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .5rem; }
+.bd-cmd { display: flex; align-items: center; gap: .6rem; padding: .35rem; text-align: left; border: 1px solid var(--line-strong, var(--border)); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; min-height: 3.4rem; }
+.bd-cmd:hover { border-color: var(--accent); }
+.bd-cmd.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 18px -6px var(--glow, var(--accent)); }
+.bd-art { width: 3.6rem; height: 2.7rem; border-radius: 8px; background: center 25% / cover; flex: none; }
+.bd-txt { display: flex; flex-direction: column; min-width: 0; }
+.bd-txt b { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-plan { overflow: hidden; }
+.bd-banner { margin: -1rem -1rem .8rem; height: 130px; background: center 25% / cover; position: relative; display: flex; align-items: flex-end; }
+.bd-banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, var(--surface) 100%); }
+.bd-banner span { position: relative; z-index: 1; padding: 0 1rem .4rem; font-family: var(--display); font-size: 1.15rem; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.bd-roles { display: grid; gap: .35rem; margin: .8rem 0; }
+.bd-role { display: grid; grid-template-columns: 7.5rem 1fr 1.8rem 3.2rem; align-items: center; gap: .5rem; font-size: .88rem; }
+.bd-role .ownbar { margin: 0; }
+.bd-role b { text-align: right; }
+.bd-cards > summary { cursor: pointer; padding: .4rem 0; }
+.bd-cards h3 { margin: 1rem 0 .2rem; }
+.bd-cards h4 { margin: .6rem 0 .1rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); }
+.bd-list { list-style: none; margin: 0; padding: 0; columns: 2 220px; column-gap: 1rem; }
+.bd-list li { display: flex; align-items: center; gap: .4rem; break-inside: avoid; padding: .05rem 0; font-size: .9rem; }
+.bd-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.bd-list .icon-btn { color: var(--muted); }
+.bd-make { display: flex; gap: .5rem; margin-top: .8rem; }
+.bd-make input { flex: 1; min-width: 0; }
+@media (max-width: 720px) {
+  .bd-make { position: sticky; bottom: calc(4.4rem + env(safe-area-inset-bottom)); z-index: 5; background: var(--surface); padding: .6rem; margin: .8rem -.6rem 0; border-top: 1px solid var(--line, var(--border)); border-radius: 0 0 12px 12px; }
+  .bd-role { grid-template-columns: 6.5rem 1fr 1.6rem 2.8rem; }
+  .bd-cmds { grid-template-columns: 1fr; }
+}
+.pool-tog { flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 1px dashed var(--line-strong, var(--border)); background: none; color: var(--text-2); font: 600 .95rem/1 system-ui, sans-serif; cursor: pointer; }
+.pool-list li { align-items: center; cursor: default; }
+.pool-list li > [data-popen] { cursor: pointer; }
+.pool-list li.in .pool-tog { border: 1px solid var(--accent); background: var(--accent-soft, rgba(240,190,60,.15)); color: var(--accent); }
+.pool-list li:not(.in) > [data-popen] { color: var(--text-2); }
+.bd-roles { max-width: 620px; }

@@ -4017,16 +4017,17 @@ function pickModal(deck) {
 
 // ---------- bygg från samlingen ----------
 // en Commander-lek av lediga kort: mallens roller först, bäst EDHREC-värde, sedan länder och basländer. Tomma platser fylls med populära kort du saknar.
-function buildPlan(cmd, edh) {
+function buildPlan(cmd, edh, opt = {}) {
   const info = S.cards[cmd], identity = info.color_identity || [];
+  const ex = opt.exclude || new Set(), force = [...(opt.force || [])].filter(n => n !== cmd && !ex.has(n) && S.cards[n]);
   const fits = c => c && c.legalities?.commander === 'legal' && (c.color_identity || []).every(x => identity.includes(x));
   const score = {};
   for (const l of edh?.lists || []) for (const c of l.cards) score[c.name] = Math.max(score[c.name] || 0, (c.incl || 0) + Math.max(0, c.synergy || 0));
   const val = n => score[n] || score[n.split(' // ')[0]] || 0;
-  const cand = Object.keys(S.collection).filter(n => n !== cmd && !BASICS.has(n) && free(n) > 0 && fits(S.cards[n]))
+  const cand = Object.keys(S.collection).filter(n => n !== cmd && !BASICS.has(n) && !ex.has(n) && (free(n) > 0 || force.includes(n)) && fits(S.cards[n]))
     .sort((a, b) => val(b) - val(a) || (S.cards[a].cmc || 0) - (S.cards[b].cmc || 0) || a.localeCompare(b));
   const land = n => mainType(S.cards[n]) === 'Land';
-  const chosen = new Set();
+  const chosen = new Set(force.filter(n => !land(n)));
   for (const [role, t] of Object.entries(ROLE_TARGET)) {
     if (role === 'Länder') continue;
     let n = 0;
@@ -4041,7 +4042,8 @@ function buildPlan(cmd, edh) {
   const good = rest.filter(c => val(c) > 0 || rolesOf({ name: c }).length);
   for (const c of [...good, ...rest.filter(x => !good.includes(x))]) { if (chosen.size >= 62) break; chosen.add(c); }
   const spells = [...chosen];
-  const lands = cand.filter(c => land(c) && (manaColors(S.cards[c], identity).length || val(c) > 0)).slice(0, 37);
+  const fl = force.filter(land);
+  const lands = [...fl, ...cand.filter(c => land(c) && !fl.includes(c) && (manaColors(S.cards[c], identity).length || val(c) > 0))].slice(0, 37);
   // tomma platser bland icke-länder: populära kort som inte är lediga
   const missing = [];
   const known = new Set([cmd, ...spells, ...lands]);
@@ -4052,8 +4054,8 @@ function buildPlan(cmd, edh) {
   }
   pop.sort((a, b) => (b.incl || 0) - (a.incl || 0));
   for (const c of pop) {
-    if (spells.length + missing.length >= 62) break;
-    if (!known.has(c.name) && !BASICS.has(c.name)) { known.add(c.name); missing.push(c.name); }
+    if (opt.noBuy || spells.length + missing.length >= 62) break;
+    if (!known.has(c.name) && !BASICS.has(c.name) && !ex.has(c.name)) { known.add(c.name); missing.push(c.name); }
   }
   // resten är basländer efter hur mycket färgerna används
   const pips = Object.fromEntries(WUBRG.map(c => [c, 0]));
@@ -4070,7 +4072,7 @@ function buildPlan(cmd, edh) {
     if (n > 0) { basics[BASIC_OF[c]] = n; placed += n; }
   });
   if (!colors.length && nb) basics.Wastes = nb;
-  return { cmd, spells, lands, missing, basics, nb, gap: Math.max(0, free99 - nb), usedEdh: !!edh };
+  return { cmd, spells, lands, missing, basics, nb, gap: Math.max(0, free99 - nb), usedEdh: !!edh, score: val };
 }
 function planDeckCards(p) {
   return [{ name: p.cmd, qty: 1, board: 'commander' },
@@ -4081,19 +4083,21 @@ function planDeckCards(p) {
 function poolHtml(p, st) {
   const info = S.cards[p.cmd], id = info?.color_identity || [], edh = st.edh;
   const sc = {}; for (const l of edh?.lists || []) for (const c of l.cards) { const k = c.name.split(' // ')[0]; sc[k] = Math.max(sc[k] || 0, c.incl || 0); }
-  const incl = n => sc[n.split(' // ')[0]] || 0;
+  const incl = n => Math.round((sc[n.split(' // ')[0]] || 0) * 100);
+  const inPlan = new Set([...p.spells, ...p.lands]);
   const inDecks = n => S.decks.filter(dk => dk.cards.some(c => c.name === n && c.board !== 'maybe')).map(dk => dk.name);
   const fits = n => n !== p.cmd && !BASICS.has(n) && S.cards[n]?.legalities?.commander === 'legal' && (S.cards[n].color_identity || []).every(x => id.includes(x));
   const all = Object.keys(S.collection).filter(fits), freeL = all.filter(n => free(n) > 0), list = st.poolAll ? all : freeL;
   const groups = {};
   for (const n of list) (groups[mainType(S.cards[n])] ||= []).push(n);
   const order = [...TYPE_ORDER, 'Other'].filter(t => groups[t]);
-  return `<div class="card" id="poolBox" style="margin-top:1rem"><div class="row"><h2 style="margin:0">Kortpool för ${esc(p.cmd)}</h2><span class="spacer"></span>
+  return `<div class="card" id="poolBox" style="margin-top:1rem"><div class="row"><h2 style="margin:0"><span class="step">3</span> Lägg till fler ur samlingen</h2><span class="spacer"></span>
       <div class="seg small"><button data-pool="lediga" class="${st.poolAll ? '' : 'on'}">Lediga (${freeL.length})</button><button data-pool="alla" class="${st.poolAll ? 'on' : ''}">Alla jag har (${all.length})</button></div></div>
-    <p class="muted small">Kort i samlingen som passar färgerna. ${edh ? 'Procenten är hur stor andel av lekarna på EDHREC med den här befälhavaren som har kortet.' : ''} ${st.poolAll ? 'Kort som sitter i ihopbyggda lekar visas med lekens namn.' : ''}</p>
+    <p class="small muted nohelp">Alla kort i samlingen som passar färgerna. Tryck <b>+</b> för att ta med ett kort, <b>✓</b> för att ta bort det.${edh ? ' Procenten är hur stor andel av lekarna på EDHREC med den här befälhavaren som har kortet.' : ''}${st.poolAll ? ' Kort som sitter i ihopbyggda lekar visas med lekens namn.' : ''}</p>
     <div class="pool">${order.map(t => `<section><h3>${esc(TYPE_SV[t] || t)} <span class="muted small">(${groups[t].length})</span></h3><ul class="pool-list">${groups[t].sort((a, b) => incl(b) - incl(a) || a.localeCompare(b)).map(n => {
       const dks = st.poolAll && free(n) <= 0 ? inDecks(n) : [];
-      return `<li data-popen="${esc(n)}"><span data-img="${esc(ownImg(n))}">${esc(n)}</span>${dks.length ? ` <span class="muted small">i ${esc(dks.join(', '))}</span>` : ''}<span class="spacer"></span>${incl(n) ? `<span class="small ${incl(n) >= 30 ? 'good' : 'muted'}">${Math.round(incl(n))} %</span>` : ''}</li>`;
+      const on = inPlan.has(n);
+      return `<li class="${on ? 'in' : ''}"><button class="pool-tog" data-ptog="${esc(n)}" aria-pressed="${on}" aria-label="${on ? 'Ta bort ur förslaget' : 'Ta med i förslaget'}">${on ? '✓' : '+'}</button><span data-popen="${esc(n)}" data-img="${esc(ownImg(n))}">${esc(n)}</span>${dks.length ? ` <span class="muted small">i ${esc(dks.join(', '))}</span>` : ''}<span class="spacer"></span>${incl(n) ? `<span class="small ${incl(n) >= 30 ? 'good' : 'muted'}">${incl(n)} %</span>` : ''}</li>`;
     }).join('')}</ul></section>`).join('') || '<p class="muted">Inga kort i samlingen passar.</p>'}</div></div>`;
 }
 function viewBuild() {
@@ -4113,41 +4117,77 @@ function viewBuild() {
   const p = st.plan;
   const counts = p ? roleCounts({ cards: planDeckCards(p) }) : null;
   const missVal = p ? p.missing.reduce((a, n) => a + (S.cards[n]?.eur || 0), 0) : 0;
-  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>
-    <div class="grid cols-2" style="margin-top:1rem">
-      <div class="card"><h2>Välj befälhavare</h2>
-        <div class="add-bar" id="bdCmd"></div>
-        ${options.length ? `<p class="small muted" style="margin-bottom:.3rem">Befälhavare du har lediga, flest passande kort först:</p><div class="row small">${options.slice(0, 60).map(n => `<button class="btn small ${st.cmd === n ? 'primary' : ''}" data-bcmd="${esc(n)}" title="${fitOf[n]} lediga kort i samlingen passar">${esc(n)} <span class="muted">${fitOf[n]}</span></button>`).join('')}</div>` : ''}
-        <p class="muted small">Kort i ihopbyggda lekar räknas inte som lediga. Bara Commander just nu.</p>
-        ${st.busy ? '<p class="muted">Bygger…</p>' : ''}
-      </div>
-      <div class="card"><h2>Förslag</h2>${p ? `
-        <p><b>${esc(p.cmd)}</b>: ${p.spells.length + p.lands.length + 1} kort från din samling, ${p.nb} basländer och ${p.missing.length} att skaffa${p.missing.length ? ` (ca ${krE(missVal)})` : ''}.</p>
-        ${p.gap ? `<p class="warn small">${p.gap} platser är tomma. Du väljer själv vad som ska in där.</p>` : ''}
-        ${p.usedEdh ? '' : '<p class="warn small">EDHREC har ingen sida för den här befälhavaren, så valet bygger bara på rollerna.</p>'}
-        <table class="small"><tbody>${Object.entries(ROLE_TARGET).map(([k, t]) => `<tr><td>${k}</td><td class="num ${counts[k] < t[0] ? 'warn' : 'good'}"><b>${counts[k]}</b></td><td class="muted">mål ${t[0]}–${t[1]}</td></tr>`).join('')}</tbody></table>
-        <div class="row" style="margin-top:.6rem"><input type="text" id="bdName" maxlength="80" style="flex:1" value="${esc(p.cmd)}"><button class="btn primary" id="bdMake">Skapa leken</button></div>
-        <details class="small"><summary>Visa korten</summary>
-          <p><b>Från samlingen:</b> ${[...p.spells, ...p.lands].map(esc).join(', ') || '–'}</p>
-          ${p.missing.length ? `<p><b>Att skaffa:</b> ${p.missing.map(esc).join(', ')}</p>` : ''}
-          <p><b>Basländer:</b> ${Object.entries(p.basics).map(([n, q]) => `${q} ${esc(n)}`).join(', ') || '–'}</p></details>` : '<p class="muted">Välj en befälhavare så föreslår jag en lek av kort du har lediga.</p>'}</div>
+  const art = n => (S.cards[n]?.image || '').replace('/normal/', '/art_crop/');
+  // korten i förslaget, grupperade på typ, med ✕ för att ta bort
+  const cardRow = (n, buy) => `<li><span class="nm" data-popen="${esc(n)}" data-img="${esc(buy ? S.cards[n]?.image || scryImg(n) : ownImg(n))}">${esc(n)}</span>${buy ? `<span class="muted small">${krE(S.cards[n]?.eur)}</span>` : ''}<button class="icon-btn" data-bx="${esc(n)}" title="Ta bort ur förslaget" aria-label="Ta bort ${esc(n)}">✕</button></li>`;
+  const byType = (list, buy) => {
+    const g = {}; for (const n of list) (g[mainType(S.cards[n])] ||= []).push(n);
+    return [...TYPE_ORDER, 'Other'].filter(t => g[t]).map(t => `<h4>${esc(TYPE_SV[t] || t)} <span class="muted">${g[t].length}</span></h4><ul class="bd-list">${g[t].sort((a, b) => a.localeCompare(b)).map(n => cardRow(n, buy)).join('')}</ul>`).join('');
+  };
+  const own = p ? p.spells.length + p.lands.length : 0, total = p ? 1 + own + p.missing.length + p.nb : 0;
+  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>
+    <p class="muted small" style="margin-top:-.3rem">Välj en befälhavare, så föreslår Manakeep en Commander-lek av kort du redan har lediga.</p>
+    <div class="card bd-step"><h2><span class="step">1</span> Välj befälhavare</h2>
+      <div class="add-bar" id="bdCmd"></div>
+      ${options.length ? `<p class="small muted" style="margin:.6rem 0 .3rem">Befälhavare du har lediga – flest passande kort först:</p>
+        <div class="bd-cmds">${options.slice(0, 60).map(n => `<button class="bd-cmd ${st.cmd === n ? 'on' : ''}" data-bcmd="${esc(n)}" title="${fitOf[n]} lediga kort i samlingen passar">${art(n) ? `<span class="bd-art" style="background-image:url('${esc(art(n)).replace(/'/g, '%27')}')"></span>` : ''}<span class="bd-txt"><b>${esc(n)}</b><span class="small muted">${fitOf[n]} kort passar</span></span></button>`).join('')}</div>`
+        : '<p class="small muted">Du har ingen ledig befälhavare i samlingen. Sök fram vilken befälhavare som helst ovan – du behöver inte äga den.</p>'}
+      <p class="muted small" style="margin-bottom:0">Kort i ihopbyggda lekar räknas inte som lediga. Bara Commander just nu.</p>
     </div>
-    ${p ? poolHtml(p, st) : ''}`;
+    ${st.busy ? `<div class="card bd-step" id="bdBusy"><h2><span class="step">2</span> Förslaget</h2><p class="muted small">Hämtar populära kort för ${esc(st.cmd || '')} från EDHREC…</p>${skel('Bygger leken…', 6)}</div>` : ''}
+    ${p && !st.busy ? `<div class="card bd-step bd-plan" id="bdPlan">
+      ${art(p.cmd) ? `<div class="bd-banner" style="background-image:url('${esc(art(p.cmd)).replace(/'/g, '%27')}')"><span>${esc(p.cmd)}</span></div>` : ''}
+      <h2><span class="step">2</span> Förslaget</h2>
+      <div class="stats s3"><div class="stat"><b>${own + 1}</b><span>från samlingen</span></div><div class="stat"><b>${p.missing.length}</b><span>att skaffa${p.missing.length ? ` · ${krE(missVal)}` : ''}</span></div><div class="stat"><b>${p.nb}</b><span>basländer</span></div></div>
+      <label class="chk small"><input type="checkbox" id="bdBuy" ${st.noBuy ? '' : 'checked'}> Fyll ut med populära kort jag inte har</label>
+      ${p.gap ? `<p class="warn small">${p.gap} platser är tomma (leken har ${total} av 100 kort). Lägg till fler ur samlingen nedan, eller fyll på i leken efteråt.</p>` : ''}
+      ${p.usedEdh ? '' : '<p class="warn small">EDHREC har ingen sida för den här befälhavaren, så valet bygger bara på rollerna.</p>'}
+      <div class="bd-roles">${Object.entries(ROLE_TARGET).map(([k, t]) => `<div class="bd-role"><span>${k}</span><div class="ownbar"><div style="width:${Math.min(100, counts[k] / t[1] * 100)}%;${counts[k] < t[0] ? 'background:var(--warn)' : ''}"></div></div><b class="${counts[k] < t[0] ? 'warn' : 'good'}">${counts[k]}</b><span class="muted small">${t[0]}–${t[1]}</span></div>`).join('')}</div>
+      <details class="bd-cards" ${st.openCards ? 'open' : ''}><summary><b>Visa korten</b> <span class="muted small">– tryck ✕ för att byta ut ett kort</span></summary>
+        <h3>Från samlingen <span class="muted small">${own}</span></h3>${byType([...p.spells, ...p.lands]) || '<p class="muted small">–</p>'}
+        ${p.missing.length ? `<h3>Att skaffa <span class="muted small">${p.missing.length} · ${krE(missVal)}</span></h3><p class="small muted">Populära kort för ${esc(p.cmd)} som du inte har lediga. De hamnar under Köpa i leken.</p>${byType(p.missing, true)}` : ''}
+        <h3>Basländer <span class="muted small">${p.nb}</span></h3><p class="small">${Object.entries(p.basics).map(([n, q]) => `${q} ${esc(n)}`).join(' · ') || '–'}</p>
+        ${(st.exclude?.size || 0) + (st.force?.size || 0) ? `<p class="small"><button class="btn small" id="bdReset">Ångra mina ändringar (${st.exclude.size + (st.force?.size || 0)})</button></p>` : ''}
+      </details>
+      <div class="bd-make"><input type="text" id="bdName" maxlength="80" value="${esc(st.name || p.cmd)}" aria-label="Lekens namn"><button class="btn primary" id="bdMake">Skapa leken</button></div>
+    </div>` : ''}
+    ${p && !st.busy ? poolHtml(p, st) : ''}`;
+  // bygger om förslaget direkt när man ändrar något
+  const rebuild = () => { st.plan = buildPlan(st.cmd, st.edh, st); render(); };
+  const toggle = n => {
+    st.exclude ||= new Set(); st.force ||= new Set();
+    const inPlan = [...st.plan.spells, ...st.plan.lands, ...st.plan.missing].includes(n);
+    if (inPlan) { st.exclude.add(n); st.force.delete(n); } else { st.exclude.delete(n); st.force.add(n); }
+    rebuild();
+  };
+  if ($('#bdPlan')) {
+    $('#bdPlan').onclick = e => {
+      const x = e.target.closest('[data-bx]'); if (x) { st.openCards = true; return toggle(x.dataset.bx); }
+      const o = e.target.closest('[data-popen]'); if (o) return cardModal(o.dataset.popen);
+      if (e.target.id === 'bdReset') { st.exclude = new Set(); st.force = new Set(); rebuild(); }
+    };
+    $('.bd-cards').ontoggle = e => { st.openCards = e.target.open; };
+    $('#bdBuy').onchange = e => { st.noBuy = !e.target.checked; rebuild(); };
+    $('#bdName').oninput = e => { st.name = e.target.value; };
+  }
   if ($('#poolBox')) $('#poolBox').onclick = e => {
     const t = e.target.closest('[data-pool]'); if (t) { st.poolAll = t.dataset.pool === 'alla'; return render(); }
+    const g = e.target.closest('[data-ptog]'); if (g) return toggle(g.dataset.ptog);
     const o = e.target.closest('[data-popen]'); if (o) cardModal(o.dataset.popen);
   };
   const choose = async name => {
-    st.cmd = name; st.busy = true; st.plan = null; render();
+    st.cmd = name; st.busy = true; st.plan = null; st.exclude = new Set(); st.force = new Set(); st.name = ''; render();
+    if (matchMedia('(max-width: 900px)').matches) requestAnimationFrame(() => $('#bdBusy')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
     try {
       await ensureCards([name]);
       if (!S.cards[name]) throw new Error('Hittar inte kortet');
       const edh = await edhrecFor([name]).catch(() => null);
       const pop = (edh?.lists || []).flatMap(l => l.cards.map(c => c.name));
       await ensureCards(pop.filter(n => !BASICS.has(n))).catch(() => {});
-      st.plan = buildPlan(name, edh); st.edh = edh;
+      st.edh = edh; st.plan = buildPlan(name, edh, st);
     } catch (e) { toast(e.message, 4000); }
     st.busy = false; render();
+    if (st.plan && matchMedia('(max-width: 900px)').matches) $('#bdPlan')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
   addCardUI($('#bdCmd'), choose, 'Sök befälhavare…');
   $$('[data-bcmd]').forEach(b => b.onclick = () => choose(b.dataset.bcmd));

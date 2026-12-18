@@ -146,7 +146,7 @@ const day = off => new Date(Date.now() + off * 864e5).toISOString().slice(0, 10)
   ok(/Thelon/.test($('[data-bcmd]').textContent) && /\d+/.test($('[data-bcmd] .muted').textContent), 'befälhavare visar antal passande kort');
   $('[data-bcmd]').click(); await waitFor(() => $('#poolBox'), 4000);
   const pool = $('#poolBox').textContent;
-  ok(/Kortpool för Thelon/.test(pool) && /Elf 1/.test(pool) && /Growth/.test(pool) && !/Bolt/.test(pool), 'poolen har gröna och färglösa kort, inte röda');
+  ok(/Lägg till fler ur samlingen/.test(pool) && /Elf 1/.test(pool) && /Growth/.test(pool) && !/Bolt/.test(pool), 'poolen har gröna och färglösa kort, inte röda');
 
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? fails + ' FEL' : 'ALLT OK'); process.exit(fails ? 1 : 0);
