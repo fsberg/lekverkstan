@@ -176,6 +176,7 @@
           <p><button class="btn primary" style="width:100%" type="submit">Logga in</button></p>
           <p class="small" style="text-align:center"><a href="#" data-forgot>Glömt lösenordet?</a></p>
         </form>
+        <p class="small notranslate" style="text-align:center;margin-bottom:0"><a href="#" data-lang-set="${window.LV_LANG === 'en' ? 'sv' : 'en'}">${window.LV_LANG === 'en' ? '🇸🇪 Svenska' : '🇬🇧 English'}</a></p>
       </div>`;
     document.body.appendChild(el);
     let mode = 'in';

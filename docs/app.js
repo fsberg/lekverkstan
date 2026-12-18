@@ -2128,6 +2128,9 @@ function viewSettings() {
       <p class="small themes-label">Färg: <b>${esc([...COLOR_THEMES, ...GUILD_THEMES].find(t => t[0] === themeNow())?.[1] || 'standard')}</b></p>
       <div class="themes dots" role="group" aria-label="Färgtema">${COLOR_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}<span class="themes-sep" aria-hidden="true"></span>${GUILD_THEMES.map(([k, l, c]) => `<button data-theme-set="${k}" class="${themeNow() === k ? 'on' : ''}" title="${l}" aria-label="Gillet ${l}"><span class="sw" style="background:${c}"></span></button>`).join('')}</div>
       <label class="chk"><input type="checkbox" id="helpAll" ${helpOpen() ? 'checked' : ''}> Visa förklaringar direkt i stället för bakom ⓘ</label></div>
+    <div class="card notranslate"><h2>${window.LV_LANG === 'en' ? 'Language' : 'Språk'}</h2>
+      <div class="seg" role="group" aria-label="Språk / Language">${[['sv', '🇸🇪 Svenska'], ['en', '🇬🇧 English']].map(([k, l]) => `<button data-lang-set="${k}" class="${(window.LV_LANG || 'sv') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="small muted">${window.LV_LANG === 'en' ? 'Card names, push notifications and emails stay as they are.' : 'Kortnamn, pushnotiser och mejl påverkas inte.'}</p></div>
     ${S.cloud ? `<div class="card"><h2>Ditt namn</h2>
       <p class="small muted">Syns för ${S.v11 ? 'dem i dina spelgrupper' : 'andra inloggade'} på dina publika lekar, i bytesbörsen och i livräknaren. Du är inloggad som ${esc(S.profile.email || '')}.</p>
       <div class="row"><input type="text" id="dispName" maxlength="40" placeholder="T.ex. Jonte" style="flex:1" value="${esc(S.profile.name || '')}"><button class="btn primary" id="saveName">Spara</button></div></div>` : ''}
