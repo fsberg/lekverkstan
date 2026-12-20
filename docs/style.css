@@ -1214,3 +1214,28 @@ input[type=date], input[type=time], input[type=datetime-local] { color: var(--te
 .mt-list li.have .nm { color: var(--text-2); }
 .bd-make .btn { flex: none; }
 @media (max-width: 600px) { .bd-make { flex-wrap: wrap; } .bd-make #bdWish { width: 100%; } }
+
+/* ---------- anteckningar och community ---------- */
+.dn-list { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .6rem; }
+.dn-list li { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .7rem; background: var(--surface-2); }
+.dn-body, .post-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.post { margin-bottom: .8rem; }
+.post .row.small { gap: .45rem; flex-wrap: wrap; }
+.post-body { margin: .5rem 0; }
+.post-ev { margin-top: .45rem; }
+.post-card { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .45rem; }
+.chip { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 99px; background: var(--surface-2); font: inherit; color: inherit; cursor: pointer; }
+button.chip { margin: .15rem 0; }
+.pill.k-wanted { color: var(--accent); }
+.pill.k-event { color: var(--good, #4caf50); }
+.post-replies { list-style: none; padding: 0 0 0 .8rem; margin: .4rem 0; border-left: 2px solid var(--border); display: grid; gap: .45rem; }
+.post-replies li > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-reply { margin-top: .4rem; }
+.composer .seg { flex-wrap: wrap; }
+.cp-list, .cp-trades { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
+.cp-list li { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: baseline; }
+.cp-trades li { display: flex; gap: .4rem; align-items: center; }
+#ccSearch input { width: 100%; }
+@media (max-width: 520px) { .tabs a { padding: .55rem .6rem; } }
+.cd-fmts { flex-basis: 100%; }
+.cd-fmts > .pill { margin: .25rem .25rem 0 0; display: inline-block; }

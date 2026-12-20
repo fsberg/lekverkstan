@@ -8,7 +8,7 @@
   if (local || !C.SUPABASE_URL) return;
 
   let sb, user;
-  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false, v16 = false, v17 = false;
+  let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false, v16 = false, v17 = false, v20 = false;
 // v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
   const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
     .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
@@ -55,7 +55,7 @@
       type_line: c.type_line || (face ? face.type_line : ''),
       colors: c.colors || (face ? face.colors : []) || [],
       color_identity: c.color_identity || [],
-      legalities: { commander: c.legalities?.commander, modern: c.legalities?.modern },
+      legalities: Object.fromEntries(['commander', 'modern', 'standard', 'pioneer', 'legacy', 'vintage', 'pauper', 'standardbrawl', 'paupercommander', 'oathbreaker'].map(k => [k, c.legalities?.[k]])),
       oracle_text: c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text).join('\n//\n'),
       image: img.normal || '', thumb: img.small || '',
       eur: c.prices?.eur ? Number(c.prices.eur) : (c.prices?.eur_foil ? Number(c.prices.eur_foil) : null),
@@ -65,7 +65,7 @@
       eur_foil: c.prices?.eur_foil ? Number(c.prices.eur_foil) : null,
       id: c.id, set: c.set,
       game_changer: !!c.game_changer,
-      v: 3, at: Date.now(),
+      v: 4, at: Date.now(),
     };
   }
   const slimPrint = c => ({
@@ -93,7 +93,7 @@
   async function lookupCards(names, fresh) {
     const want = [...new Set(names.map(n => n.trim()).filter(Boolean))];
     // v3: billigaste utgåvan (prefer:eur-low), så att dyra specialutgåvor inte blåser upp värdet
-    const missing = want.filter(n => fresh || cardCache[n.toLowerCase()]?.v !== 3 || Date.now() - (cardCache[n.toLowerCase()].at || 0) > 3 * 24 * 3600e3);
+    const missing = want.filter(n => fresh || cardCache[n.toLowerCase()]?.v !== 4 || Date.now() - (cardCache[n.toLowerCase()].at || 0) > 3 * 24 * 3600e3);
     const notFound = [], rest = [];
     // gamla priser hämtas om; går Scryfall inte att nå används de sparade
     try {
@@ -310,6 +310,9 @@
   // v17: egen lekbild. Utan databaskolumnen sparas den i webbläsaren.
   const cleanCover = s => typeof s === 'string' && s.length <= 300 && /^https:\/\/cards\.scryfall\.io\/art_crop\/(front|back)\/\w\/\w\/[0-9a-f-]{36}\.jpg(\?\d+)?$/.test(s) ? s : '';
   const localCovers = () => ls.get('lv-covers', {}) || {};
+  // format databasen tar emot: fler från v20
+  const FMT_ALL = ['commander', 'modern', 'standard', 'pioneer', 'legacy', 'vintage', 'pauper', 'brawl', 'paupercommander', 'oathbreaker', 'casual'];
+  const FMT_OK = { includes: f => (v20 ? FMT_ALL : ['commander', 'modern']).includes(f) };
   const deckOut = d => ({ ...d, cover: d.cover || localCovers()[d.id] || '', created: Date.parse(d.created), updated: Date.parse(d.updated) });
 
   const route = async (path, opts = {}) => {
@@ -361,6 +364,9 @@
       v16 = v15 && !(await sb.from('lv_push_subs').select('endpoint').limit(0)).error;
       // v17: egen lekbild
       v17 = !(await sb.from('lv_decks').select('cover').limit(0)).error;
+      // v20: egna anteckningar och community
+      const cmy = await sb.from('lv_profiles').select('community').eq('user_id', user.id).maybeSingle();
+      v20 = !cmy.error && !(await sb.from('lv_posts').select('id').limit(0)).error;
       // användare som går att välja som spelare (bara de som har ett namn)
       const us = v10 ? await sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500) : { data: [] };
       v7 = !ev.error && !sh.error;
@@ -375,10 +381,10 @@
         games: g.error ? [] : g.data,
         wishlist: w.error ? [] : w.data.map(wishOut),
         loans: l.error ? [] : l.data,
-        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15, v16, v17,
+        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15, v16, v17, v20,
         users: (us.data || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
         colmeta: v4 ? Object.fromEntries(cm.data.map(r => [r.name, { added: Date.parse(r.added), prints: r.prints || [] }])) : {},
-        profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants, activity: v15 ? act.data?.share_activity !== false : false },
+        profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants, activity: v15 ? act.data?.share_activity !== false : false, community: v20 ? !!cmy.data?.community : false },
         cloud: true,
         settings: { svenskaMagicUrl: ls.get('lv-sm-url', SM_DEFAULT) },
       };
@@ -392,7 +398,7 @@
     }
     if (p === '/api/profile' && m === 'PUT') {
       const name = String(body.name || '').trim().slice(0, 40);
-      fail((await sb.from('lv_profiles').upsert({ user_id: user.id, display_name: name, ...(typeof body.share === 'boolean' ? { share_games: body.share } : {}), ...(v8 && typeof body.wants === 'boolean' ? { share_wants: body.wants } : {}), ...(v15 && typeof body.activity === 'boolean' ? { share_activity: body.activity } : {}) })).error);
+      fail((await sb.from('lv_profiles').upsert({ user_id: user.id, display_name: name, ...(typeof body.share === 'boolean' ? { share_games: body.share } : {}), ...(v8 && typeof body.wants === 'boolean' ? { share_wants: body.wants } : {}), ...(v15 && typeof body.activity === 'boolean' ? { share_activity: body.activity } : {}), ...(v20 && typeof body.community === 'boolean' ? { community: body.community } : {}) })).error);
       return { name };
     }
     if (p === '/api/trade' && m === 'PUT') {
@@ -405,6 +411,10 @@
     // andras publika lekar och bytesrader, med visningsnamn
     async function names(ids) {
       if (!ids.length) return {};
+      if (v20) {
+        const { data, error } = await sb.rpc('lv_names', { p_ids: [...new Set(ids)].slice(0, 500) });
+        if (!error) return Object.fromEntries((data || []).map(r => [r.user_id, r.name]));
+      }
       const { data } = await sb.from('lv_profiles').select('user_id, display_name').in('user_id', [...new Set(ids)]);
       return Object.fromEntries((data || []).map(r => [r.user_id, r.display_name]));
     }
@@ -534,6 +544,79 @@
       const { error } = await sb.from('lv_event_replies').upsert({ event: rvm[1], user_id: user.id, dates: when(body.dates), deck_name: String(body.deck_name || '').slice(0, 80), bracket: body.bracket >= 1 && body.bracket <= 5 ? body.bracket | 0 : null, updated: new Date().toISOString() });
       fail(error); return { ok: true };
     }
+    // ---------- v20: egna anteckningar ----------
+    if (p === '/api/deck-notes' && m === 'GET') {
+      if (!v20) return [];
+      const { data, error } = await sb.from('lv_deck_notes').select('*').eq('owner', user.id).order('created', { ascending: false }).limit(2000);
+      fail(error); return data;
+    }
+    if (p === '/api/deck-notes' && m === 'POST') {
+      if (!v20) throw new Error('Anteckningar kräver att databasen är uppdaterad (v20)');
+      const { data, error } = await sb.from('lv_deck_notes').insert({ deck: body.deck, body: String(body.body || '').trim().slice(0, 4000) }).select().single();
+      fail(error); return data;
+    }
+    const dnm = p.match(/^\/api\/deck-notes\/([0-9a-f-]{36})$/);
+    if (dnm && m === 'PUT') {
+      const { data, error } = await sb.from('lv_deck_notes').update({ body: String(body.body || '').trim().slice(0, 4000), updated: new Date().toISOString() }).eq('id', dnm[1]).select().single();
+      fail(error); return data;
+    }
+    if (dnm && m === 'DELETE') { fail((await sb.from('lv_deck_notes').delete().eq('id', dnm[1])).error); return { ok: true }; }
+    // ---------- v20: community ----------
+    if (p === '/api/posts' && m === 'GET') {
+      if (!v20) return { posts: [], admin: false };
+      const [{ data, error }, adm] = await Promise.all([sb.from('lv_posts').select('*').order('created', { ascending: false }).limit(150), sb.rpc('lv_admin')]);
+      fail(error);
+      const ids = data.map(x => x.id);
+      const { data: reps, error: e2 } = ids.length ? await sb.from('lv_post_replies').select('*').in('post', ids).order('created') : { data: [] };
+      fail(e2);
+      const nm = await names([...data.map(x => x.owner), ...reps.map(x => x.owner)]);
+      return { admin: !!adm.data, posts: data.map(x => ({ ...x, mine: x.owner === user.id, ownerName: nm[x.owner] || 'Okänd',
+        replies: reps.filter(r => r.post === x.id).map(r => ({ ...r, mine: r.owner === user.id, ownerName: nm[r.owner] || 'Okänd' })) })) };
+    }
+    const kindOk = k => ['post', 'wanted', 'offer', 'event'].includes(k) ? k : 'post';
+    const postBody = b => {
+      const kind = kindOk(b.kind), at = kind === 'event' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(b.event_at || '') ? new Date(b.event_at).toISOString() : null;
+      return { kind, body: String(b.body || '').trim().slice(0, 2000), card: String(b.card || '').trim().slice(0, 150) || null, event_at: at, place: kind === 'event' ? String(b.place || '').trim().slice(0, 120) || null : null };
+    };
+    if (p === '/api/posts' && m === 'POST') {
+      if (!v20) throw new Error('Community kräver att databasen är uppdaterad (v20)');
+      const { data, error } = await sb.from('lv_posts').insert(postBody(body)).select().single();
+      fail(error); return data;
+    }
+    const pom = p.match(/^\/api\/posts\/([0-9a-f-]{36})(\/reply)?$/);
+    if (pom && !pom[2] && m === 'PUT') {
+      const { data, error } = await sb.from('lv_posts').update({ ...postBody(body), edited: new Date().toISOString() }).eq('id', pom[1]).select().single();
+      fail(error); return data;
+    }
+    if (pom && !pom[2] && m === 'DELETE') {
+      const { data, error } = await sb.from('lv_posts').delete().eq('id', pom[1]).select('id');
+      fail(error); if (!data?.length) throw new Error('Inlägget kunde inte tas bort');
+      return { ok: true };
+    }
+    if (pom && pom[2] && m === 'POST') {
+      const { data, error } = await sb.from('lv_post_replies').insert({ post: pom[1], body: String(body.body || '').trim().slice(0, 1000) }).select().single();
+      fail(error); return data;
+    }
+    const prm = p.match(/^\/api\/replies\/([0-9a-f-]{36})$/);
+    if (prm && m === 'DELETE') {
+      const { data, error } = await sb.from('lv_post_replies').delete().eq('id', prm[1]).select('id');
+      fail(error); if (!data?.length) throw new Error('Svaret kunde inte tas bort');
+      return { ok: true };
+    }
+    if (p === '/api/community/cards') {
+      if (!v20) return [];
+      return (await rpc('lv_card_search', { p_q: String(url.searchParams.get('q') || '').slice(0, 60) })) || [];
+    }
+    if (p === '/api/community/players') {
+      if (!v20) return [];
+      return (await rpc('lv_player_search', { p_q: String(url.searchParams.get('q') || '').slice(0, 40) })) || [];
+    }
+    const plm = p.match(/^\/api\/community\/player\/([0-9a-f-]{36})$/);
+    if (plm) {
+      const d = v20 ? await rpc('lv_player', { p_id: plm[1] }) : null;
+      if (!d) return null;
+      return { ...d, decks: (d.decks || []).map(x => ({ ...deckOut({ ...x, owner: d.id }), ownerName: d.name })) };
+    }
     if (p === '/api/public-decks') {
       const { data, error } = await sb.from('lv_decks').select('id, owner, name, format, cards, notes, updated' + (v17 ? ', cover' : '')).eq('public', true).neq('owner', user.id).order('updated', { ascending: false }).limit(200);
       fail(error);
@@ -622,7 +705,7 @@
     if (lm && m === 'DELETE') { fail((await sb.from('lv_loans').delete().eq('id', lm[1])).error); return { ok: true }; }
     if (p === '/api/decks' && m === 'POST') {
       const { data, error } = await sb.from('lv_decks').insert({
-        name: String(body.name || 'Ny lek').slice(0, 80), format: body.format === 'modern' ? 'modern' : 'commander',
+        name: String(body.name || 'Ny lek').slice(0, 80), format: FMT_OK.includes(body.format) ? body.format : 'commander',
       }).select().single();
       fail(error); return deckOut(data);
     }
@@ -630,7 +713,7 @@
     if (dm && m === 'PUT') {
       const patch = {};
       if (typeof body.name === 'string') patch.name = body.name.slice(0, 80) || 'Ny lek';
-      if (body.format === 'modern' || body.format === 'commander') patch.format = body.format;
+      if (FMT_OK.includes(body.format)) patch.format = body.format;
       if (typeof body.notes === 'string') patch.notes = body.notes.slice(0, 5000);
       if (typeof body.public === 'boolean') patch.public = body.public;
       if (typeof body.built === 'boolean') patch.built = body.built;

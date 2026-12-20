@@ -364,7 +364,7 @@ function viewLife(code) {
       else { const free = sel.indexOf(''); if (free < 0) return toast('Alla platser är fyllda – öka antalet spelare eller tryck bort någon'); setSeat(free, id); }
       chips();
     };
-    $('#lDeck').onchange = e => { const d = S.decks.find(x => x.id === e.target.value); if (d) $('#lL').value = d.format === 'modern' ? '20' : '40'; };
+    $('#lDeck').onchange = e => { const d = S.decks.find(x => x.id === e.target.value); if (d) $('#lL').value = String(fmtOf(d).life); };
     if ($('#lJoin')) $('#lJoin').onclick = () => { const c = $('#lCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{6}$/.test(c)) location.hash = '#/liv/' + c; else toast('Koden är 6 tecken'); };
     $('#lGo').onclick = () => {
       const n = +$('#lN').value, life = +$('#lL').value, share = !!$('#lShare')?.checked;
