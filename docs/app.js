@@ -752,7 +752,7 @@ function viewDecks() {
     const share = ownedShare(d);
     const rec = deckRecord(S.games.filter(g => g.deck_id === d.id));
     return `<a class="card deck-tile" href="#/lek/${d.id}">
-      <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}">${d.public ? '<span class="dt-pub" title="Publik – syns för andra under Kompisar" aria-label="Publik">🌐</span>' : ''}</div>
+      <div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}">${d.public ? '<span class="dt-pub" title="Publik – syns för andra under Community" aria-label="Publik">🌐</span>' : ''}</div>
       <div class="body"><b>${esc(d.name)}</b>
         <div class="dt-meta small"><span>${FORMAT_SV[d.format]}</span>${d.built ? '<span class="good" title="Korten sitter i leken">✓ byggd</span>' : ''}${rec.n ? `<span title="Vinster i spelloggen">${rec.win}/${rec.n} vinster</span>` : ''}<span title="Värde: ${priceWhat()}">${d.cards.some(c => !S.cards[c.name] && !S.notFound.has(c.name)) ? 'räknar…' : krE(deckValue(d))}</span></div>
         <div class="ownbar" title="Du äger ${Math.round(share * 100)} % av korten"><div style="width:${share * 100}%"></div></div>
@@ -835,7 +835,7 @@ function viewDeck(id) {
       <a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a>
       <input type="text" id="deckName" value="${esc(deck.name)}" style="font-size:1.3rem;font-weight:700;flex:1;min-width:180px;border-color:transparent;background:transparent">
       <select id="deckFormat">${fmtOptions(deck.format)}</select>
-      ${S.cloud ? `<label class="small row chip-tog" title="${S.v11 ? 'Publika lekar syns under Kompisar för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Kompisar.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
+      ${S.cloud ? `<label class="small row chip-tog" title="${S.v11 ? 'Publika lekar syns under Community för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Community.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
       ${S.v6 ? `<label class="small row chip-tog" title="Korten sitter i leken och räknas som upptagna i dina andra lekar"><input type="checkbox" id="built" ${deck.built ? 'checked' : ''}> Ihopbyggd</label>` : ''}
       <button class="icon-btn" id="deckMore" aria-label="Fler val för leken" title="Bild, dela, jämför, exportera, radera">⋯</button>
     </div>
@@ -847,7 +847,7 @@ function viewDeck(id) {
   $('#deckFormat').onchange = e => { deck.format = e.target.value; saveDeckSoon(deck); render(); };
   if ($('#deckPublic')) $('#deckPublic').onchange = e => {
     deck.public = e.target.checked; saveDeckSoon(deck);
-    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Kompisar' : 'Publik! Sätt ditt namn under Profil så syns vem den är från') : 'Leken är privat igen', 3500);
+    toast(deck.public ? (S.profile?.name ? 'Leken är publik under Community' : 'Publik! Sätt ditt namn under Profil så syns vem den är från') : 'Leken är privat igen', 3500);
   };
   if ($('#built')) $('#built').onchange = async e => {
     const on = e.target.checked;
@@ -2620,12 +2620,12 @@ function viewExplore(sub) {
   setNav('kompisar');
   sub = ['byte', 'forslag', 'bokningar'].includes(sub) ? sub : 'lekar';
   if (S.cloud && S.v11 && !S.groups && !viewExplore.gl) { viewExplore.gl = true; loadGroups().then(() => { viewExplore.gl = false; if (location.hash.startsWith('#/utforska') && (S.groups || []).length > 1) render(); }); }
-  $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1><span class="spacer"></span>${sub === 'lekar' || sub === 'byte' ? groupFilterHtml() : ''}<button class="btn small" id="reload">↻ Uppdatera</button></div>
+  $('#app').innerHTML = `<div class="row"><h1>Community</h1><span class="spacer"></span>${sub === 'lekar' || sub === 'byte' ? groupFilterHtml() : ''}<button class="btn small" id="reload">↻ Uppdatera</button></div>
     ${friendTabs(sub)}<div id="ex"></div>`;
   $('#reload').onclick = async () => { await Promise.all([loadPublic(true), loadTrades(true), loadBookings(true), loadWants(true), loadGroups(true)]); render(); };
   if ($('#grpF')) $('#grpF').onchange = e => { viewExplore.grp = e.target.value; render(); };
   const ex = $('#ex');
-  if (!S.cloud) { ex.innerHTML = '<div class="card empty">Kompisar finns bara i molnversionen.</div>'; return; }
+  if (!S.cloud) { ex.innerHTML = '<div class="card empty">Community finns bara i molnversionen.</div>'; return; }
   if (sub === 'lekar') {
     if (!S.publicDecks) { ex.innerHTML = skel('Hämtar…'); loadPublic().then(async () => { await ensureCards(S.publicDecks.flatMap(d => d.cards.filter(c => c.board !== 'side' && c.board !== 'maybe').map(c => c.name))).catch(() => {}); render(); }); return; }
     const pubs = S.publicDecks.filter(d => inGroupFilter(d.owner));
@@ -4878,9 +4878,9 @@ function tabEvents(el) {
 // Spelgrupp: hantering, flöde, spelkvällar och topplistan på samma sida
 function viewGroup() {
   setNav('kompisar');
-  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}<div class="card">${skel('Laddar spelgrupper…', 4)}</div>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }, () => { S.groups = []; render(); }); return; }
+  if (S.v11 && !S.groups) { $('#app').innerHTML = `<div class="row"><h1>Community</h1></div>${friendTabs('grupp')}<div class="card">${skel('Laddar spelgrupper…', 4)}</div>`; loadGroups().then(() => { if (/^#\/(kompisar|matcher\/(grupp|topplista|spelkvall))/.test(location.hash)) render(); }, () => { S.groups = []; render(); }); return; }
   if (S.v11 && !S.groups.length) {
-    $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}
+    $('#app').innerHTML = `<div class="row"><h1>Community</h1></div>${friendTabs('grupp')}
       <div class="card" style="margin-top:1rem"><h2>Spela med kompisarna</h2>
         <p>I en spelgrupp ser ni varandras publika lekar och kort till byte, planerar spelkvällar, delar livräknaren och tävlar i topplistan.</p>
         <p class="small muted">Inget av ditt syns för någon annan förrän du är med i en spelgrupp.</p></div>
@@ -4888,7 +4888,7 @@ function viewGroup() {
     renderGroups();
     return;
   }
-  $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1></div>${friendTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
+  $('#app').innerHTML = `<div class="row"><h1>Community</h1></div>${friendTabs('grupp')}${S.v11 ? `<details class="card grp-manage"><summary><b>👥 Dina spelgrupper</b> <span class="small muted">– skapa, gå med, bjud in</span></summary>
     <p class="small muted">Dina publika lekar, bytesbörsen, ditt namn, spelkvällar, topplistan och bytesförslag syns bara för dem du delar en spelgrupp med. Bjud in någon genom att skicka spelgruppens länk${S.v12 ? '. Den som inte har konto kan skapa ett direkt med länken eller koden' : ' eller kod'}.</p>
     <div id="groups">${skel('Laddar spelgrupper…', 2)}</div></details>` : ''}${S.v15 ? '<div id="grpA" style="margin-bottom:1rem"></div>' : ''}<h2>Spelkvällar</h2><div id="grpE"></div><h2 style="margin-top:1.5rem">Topplista</h2><div id="grpL"></div>`;
   if (S.v15) tabActivity($('#grpA'));
@@ -4908,7 +4908,6 @@ async function loadPosts(force) {
   const r = await api('/api/posts').catch(() => ({ posts: [], admin: false }));
   S.posts = r.posts || []; S.postAdmin = !!r.admin; loadPosts.at = Date.now();
 }
-const commTabs = sub => `<div class="seg subtabs">${[['', 'Flöde'], ['kort', 'Sök kort'], ['spelare', 'Spelare'], ['event', 'Event']].map(([k, l]) => `<a class="${k === sub ? 'on' : ''}" href="#/community${k ? '/' + k : ''}">${l}</a>`).join('')}</div>`;
 const fmtWhen = t => new Date(t).toLocaleString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function postHtml(p) {
   const [ic, lbl] = POST_KINDS[p.kind] || POST_KINDS.post;
@@ -5005,8 +5004,9 @@ document.addEventListener('change', e => { if (e.target.matches('[data-commvis]'
 function viewCommunity(sub, arg) {
   setNav('kompisar');
   sub = ['kort', 'spelare', 'event'].includes(sub) ? sub : '';
-  $('#app').innerHTML = `<div class="row"><h1>Kompisar</h1><span class="spacer"></span>${sub === '' || sub === 'event' ? '<button class="btn small" id="reload">↻ Uppdatera</button>' : ''}</div>
-    ${friendTabs('community')}${commTabs(sub)}<div id="cm"></div>`;
+  if (!S.cloud || !S.v20) { if (!sub) { location.replace('#/kompisar'); return; } }
+  $('#app').innerHTML = `<div class="row"><h1>Community</h1><span class="spacer"></span>${sub === '' || sub === 'event' ? '<button class="btn small" id="reload">↻ Uppdatera</button>' : ''}</div>
+    ${friendTabs(sub || 'flode')}<div id="cm"></div>`;
   const on = $('#app .tabs a.on'); if (on) on.parentElement.scrollLeft = on.offsetLeft - 16;
   if ($('#reload')) $('#reload').onclick = async () => { await loadPosts(true); render(); };
   const cm = $('#cm');
@@ -5029,7 +5029,7 @@ function viewCommunity(sub, arg) {
   const f = viewCommunity.filter || '', q = (viewCommunity.q || '').toLowerCase();
   const list = S.posts.filter(p => (!f || (f === 'mine' ? p.mine || p.replies.some(r => r.mine) : p.kind === f)) && (!q || [p.body, p.card, p.ownerName, p.place].some(x => String(x || '').toLowerCase().includes(q))));
   cm.innerHTML = `<div class="grid cols-2"><div>
-      <div class="row" style="margin-bottom:.6rem;flex-wrap:wrap"><div class="seg" id="pfKind">${[['', 'Alla'], ['wanted', 'Söker'], ['offer', 'Erbjuder'], ['event', 'Event'], ['post', 'Inlägg'], ['mine', 'Mina']].map(([k, l]) => `<button data-f="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="row" style="margin-bottom:.6rem;flex-wrap:wrap"><div class="seg" id="pfKind">${[['', 'Alla'], ['wanted', 'Söker'], ['offer', 'Erbjuder'], ['post', 'Inlägg'], ['mine', 'Mina']].map(([k, l]) => `<button data-f="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('')}</div>
         <input type="search" id="pfQ" placeholder="Sök i inlägg och kort…" value="${esc(viewCommunity.q || '')}" style="flex:1;min-width:10rem"></div>
       ${list.length ? list.map(postHtml).join('') : `<div class="card empty">${S.posts.length ? 'Inga inlägg matchar.' : 'Inga inlägg än. Bli först! Fråga efter ett kort, erbjud något till byte eller tipsa om ett event.'}</div>`}</div>
     <div>${composerHtml(d)}<div class="card small muted"><p style="margin-top:0">Community är för alla i Manakeep, inte bara din spelgrupp. Var schysst – inlägg som bryter mot det tas bort.</p>${visBox()}</div></div></div>`;
@@ -5104,12 +5104,14 @@ function commPlayer(cm, id) {
 }
 
 const gameTabs = sub => `<div class="tabs">${[['liv', 'Livräknare', '#/liv'], ['', 'Matcher', '#/matcher'], ['turnering', 'Turnering', '#/matcher/turnering']].map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</div>`;
-// Kompisar: spelgruppen, publika lekar och byten
+// Community: flödet, spelgruppen, publika lekar, byten och spelare – en flikrad
 const friendTabs = sub => {
-  const n = S.v4 ? bookingAlerts() : 0;
-  const top = [['grupp', 'Spelgrupp', '#/kompisar'], ['lekar', 'Publika lekar', '#/utforska/lekar'], ['byte', 'Byten' + (n ? ` <span class="badge">${n}</span>` : ''), '#/utforska/byte'], ['community', 'Community', '#/community']];
-  const cur = ['byte', 'forslag', 'bokningar'].includes(sub) ? 'byte' : sub;
-  const subs = cur === 'byte' ? `<div class="seg subtabs">${[['byte', 'Bytesbörs'], ['forslag', 'Förslag'], ...(S.v4 ? [['bokningar', 'Bokningar' + (n ? ` <span class="badge">${n}</span>` : '')]] : [])].map(([k, l]) => `<a class="${k === sub ? 'on' : ''}" href="#/utforska/${k}">${l}</a>`).join('')}</div>` : '';
+  const n = S.v4 ? bookingAlerts() : 0, cm = S.cloud && S.v20;
+  const top = [...(cm ? [['flode', 'Flöde', '#/community']] : []), ['grupp', 'Spelgrupp', '#/kompisar'], ['lekar', 'Lekar', '#/utforska/lekar'], ['byte', 'Byten' + (n ? ` <span class="badge">${n}</span>` : ''), '#/utforska/byte'], ...(cm ? [['spelare', 'Spelare', '#/community/spelare']] : [])];
+  const cur = ['byte', 'kort', 'forslag', 'bokningar'].includes(sub) ? 'byte' : sub === 'event' ? 'flode' : sub;
+  const seg = list => `<div class="seg subtabs">${list.map(([k, l, href]) => `<a class="${k === sub ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</div>`;
+  const subs = cur === 'byte' ? seg([['byte', 'Bytesbörs', '#/utforska/byte'], ...(cm ? [['kort', 'Sök hos alla', '#/community/kort']] : []), ['forslag', 'Förslag', '#/utforska/forslag'], ...(S.v4 ? [['bokningar', 'Bokningar' + (n ? ` <span class="badge">${n}</span>` : ''), '#/utforska/bokningar']] : [])])
+    : cur === 'flode' ? seg([['flode', 'Alla inlägg', '#/community'], ['event', 'Event', '#/community/event']]) : '';
   return `<div class="tabs">${top.map(([k, l, href]) => `<a class="${k === cur ? 'on' : ''}" href="${href}">${l}</a>`).join('')}</div>${subs}`;
 };
 

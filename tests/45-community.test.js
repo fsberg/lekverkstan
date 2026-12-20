@@ -52,7 +52,7 @@ const card = name => ({ name, type_line: 'Artifact', color_identity: [], legalit
   // --- community-flödet ---
   w.location.hash = '#/community'; await waitFor(() => $('.post'));
   ok(/Lisa/.test($('.post').textContent) && /Söker/.test($('.post').textContent), 'inlägg från andra visas med namn och typ');
-  ok([...$$('#app .tabs a')].some(a => a.textContent.trim() === 'Community' && a.classList.contains('on')), 'Community är en flik under Kompisar');
+  ok($('#app h1').textContent === 'Community' && [...$$('#app .tabs a')].map(a => a.textContent.trim()).join('|') === 'Flöde|Spelgrupp|Lekar|Byten|Spelare' && $('#app .tabs a.on')?.textContent === 'Flöde' && $('.subtabs a.on')?.textContent === 'Alla inlägg', 'en flikrad under Community, Flöde först');
   const f = $('.post [data-reply]'); f.querySelector('input').value = 'Jag har en!';
   f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await waitFor(() => /Jag har en!/.test($('.post-replies')?.textContent || ''));

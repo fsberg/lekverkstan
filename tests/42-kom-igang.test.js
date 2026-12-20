@@ -55,8 +55,8 @@ const waitFor = async (fn, ms = 3000) => { for (let i = 0; i < ms / 50 && !fn();
   // menyerna: Kompisar samlar spelgrupp, publika lekar och byten; Spela har bara spelandet
   ok($('.top nav [data-nav="kompisar"]') && !$('.top nav [data-nav="utforska"]') && $('.bottom-nav [data-nav="kompisar"]') && !$('.bottom-nav [data-nav="set"]'), 'Kompisar i menyerna, Set ur flikraden');
   w.location.hash = '#/utforska/forslag'; await sleep(150);
-  ok(/Kompisar/.test($('#app h1').textContent) && [...d.querySelectorAll('#app .tabs a')].map(a => a.textContent.trim()).join('|') === 'Spelgrupp|Publika lekar|Byten|Community' && $('.subtabs a.on')?.textContent === 'Förslag', 'Kompisar-flikar med Byten-underflikar');
-  ok($('.bottom-nav [data-nav="kompisar"]').classList.contains('on'), 'Kompisar markerad i flikraden');
+  ok(/Community/.test($('#app h1').textContent) && /^(Flöde\|)?Spelgrupp\|Lekar\|Byten(\|Spelare)?$/.test([...d.querySelectorAll('#app .tabs a')].map(a => a.textContent.trim()).join('|')) && $('.subtabs a.on')?.textContent === 'Förslag', 'Community-flikar med Byten-underflikar');
+  ok($('.bottom-nav [data-nav="kompisar"]').classList.contains('on'), 'Community markerad i flikraden');
   w.location.hash = '#/liv'; await sleep(150);
   ok([...d.querySelectorAll('#app .tabs a')].map(a => a.textContent.trim()).join('|') === 'Livräknare|Matcher|Turnering', 'Spela: Livräknare, Matcher, Turnering');
   w.location.hash = '#/matcher'; await sleep(150);
