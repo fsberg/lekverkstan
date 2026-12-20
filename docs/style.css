@@ -853,7 +853,8 @@ tr.clickable:hover td { background: var(--surface-2); }
 .clist .pr.own { display: block; cursor: default; user-select: auto; }
 .clist .pr { color: var(--text-2); font-weight: 600; }
 
-.ord-tag { color: var(--accent); margin-top: .15rem; }
+.ord-tag { color: var(--accent); margin-top: .25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .5rem; }
+.ord-btns { display: inline-flex; align-items: center; gap: .2rem; }
 tr.ordered td { opacity: .75; }
 tr.ordered .ord-tag { opacity: 1; }
 .ord-list { list-style: none; margin: 0; padding: 0; }

@@ -10,6 +10,7 @@
   let sb, user;
   let v2 = false, v4 = false, v7 = false, v8 = false, v10 = false, v11 = false, v12 = false, v13 = false, v14 = false, v15 = false, v16 = false, v17 = false, v20 = false;
 // v14: ändringslogg per lek [{ d: 'YYYY-MM-DD', c: { kortnamn: +/-antal } }] och detaljer per match
+  const cleanOrd = o => ({ q: Math.min(99, o.q | 0), from: String(o.from || '').slice(0, 40), at: String(o.at || '').slice(0, 10) });
   const cleanLog = a => (Array.isArray(a) ? a : []).slice(0, 100).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(e.d) && e.c && typeof e.c === 'object')
     .map(e => ({ d: e.d, c: Object.fromEntries(Object.entries(e.c).slice(0, 150).map(([n, v]) => [String(n).slice(0, 150), Math.max(-99, Math.min(99, v | 0))]).filter(([, v]) => v)) }))
     .filter(e => Object.keys(e.c).length);
@@ -728,7 +729,7 @@
         name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
         board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',
         ...(typeof c.cat === 'string' && c.cat ? { cat: c.cat.slice(0, 30) } : {}),
-        ...(c.ord && c.ord.q > 0 ? { ord: { q: Math.min(99, c.ord.q | 0), from: String(c.ord.from || '').slice(0, 40), at: String(c.ord.at || '').slice(0, 10) } } : {}),
+        ...(c.ord && c.ord.q > 0 ? { ord: { ...cleanOrd(c.ord), ...(Array.isArray(c.ord.more) && c.ord.more.some(o => o?.q > 0) ? { more: c.ord.more.filter(o => o?.q > 0).slice(0, 9).map(cleanOrd) } : {}) } } : {}),
       }));
       const { data, error } = await sb.from('lv_decks').update(patch).eq('id', dm[1]).select().single();
       fail(error); return deckOut(data);

@@ -149,6 +149,22 @@ const ID = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   ok(w.S.decks[0].cards.find(c => c.name === 'Bolt').ord?.from === 'Cardmarket', 'sparas på kortet i leken');
   $('.ord-list [data-arrived]').click(); await sleep(80);
   ok(w.S.collection.Bolt === 1 && !w.S.decks[0].cards.find(c => c.name === 'Bolt').ord, 'Kommit: läggs i samlingen och beställningen tas bort');
+  // samma kort från flera ställen: 2 från Tradera och 1 från Cardmarket
+  const th = () => w.S.decks[0].cards.find(c => c.name === 'Thallid' && c.board !== 'maybe');
+  const thQty = th().qty; th().qty = 3; w.render(); await sleep(30);
+  const order = async (shop, q) => { $('tr[data-name="Thallid"] [data-ord]').click(); await waitFor(() => $('#ordGo')); const def = $('#ordQ').value; if (q) $('#ordQ').value = q; $(`#ordShop [data-s="${shop}"]`).click(); $('#ordGo').click(); await sleep(50); return def; };
+  await order('Tradera');
+  ok(th().ord.q === 3 && !$('tr[data-name="Thallid"] [data-ord]'), 'alla 3 från Tradera');
+  $('tr[data-name="Thallid"] [data-ordedit]').click(); await waitFor(() => $('#ordGo')); $('#ordQ').value = 2; $('#ordGo').click(); await sleep(50);
+  ok(th().ord.q === 2 && /1 kvar att köpa/.test($('tr[data-name="Thallid"]').textContent) && /1 Thallid/.test($('#wants').value), 'ändrat till 2, en kvar att köpa');
+  ok(await order('Cardmarket') === '1', 'föreslår antalet som är kvar');
+  ok(th().ord.from === 'Tradera' && th().ord.more?.[0].from === 'Cardmarket' && th().ord.more[0].q === 1 && !/Thallid/.test($('#wants').value), 'båda beställningarna sparas');
+  ok(d.querySelectorAll('.ord-list li[data-name="Thallid"]').length === 2, 'en rad per ställe i väntelistan');
+  $('tr[data-name="Thallid"] [data-arrived="0"]').click(); await sleep(80);
+  ok(w.S.collection.Thallid === 2 && th().ord.from === 'Cardmarket' && th().ord.q === 1 && !th().ord.more, 'Tradera har kommit, Cardmarket väntar');
+  $('tr[data-name="Thallid"] [data-unord]').click(); await sleep(50);
+  ok(!th().ord, 'ångra tar bort bara den beställningen');
+  th().qty = thQty; w.S.collection.Thallid = 0;
 
   // --- Regler laddas när man öppnar dem (rules.js finns redan här, så den visas direkt) ---
   ok(!/rules\.js|sets\.js/.test([...d.querySelectorAll('script[src]')].map(s => s.src).join()), 'rules.js och sets.js laddas inte vid start');

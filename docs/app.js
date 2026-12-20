@@ -1763,23 +1763,34 @@ async function alaraFor(name) {
   const r = await api('/api/alara?name=' + encodeURIComponent(name));
   S.alara[name] = r; return r;
 }
-// beställda kort: sparas på kortet i leken (första raden som inte är "kanske") som ord = { q, from, at }
-const ORD_SHOPS = ['Alara', 'Cardmarket', 'Svenska Magic', 'Manatorsk', 'Byte/kompis'];
+// beställda kort: sparas på kortet i leken (första raden som inte är "kanske") som ord = { q, from, at, more: [{ q, from, at }] }
+// more = fler beställningar av samma kort från andra ställen
+const ORD_SHOPS = ['Alara', 'Cardmarket', 'Tradera', 'Svenska Magic', 'Manatorsk', 'Byte/kompis'];
 const ordEntry = (deck, name) => deck.cards.find(c => c.name === name && c.board !== 'maybe');
-const ordOf = (deck, name) => ordEntry(deck, name)?.ord || null;
-function setOrd(deck, name, ord) {
+const ordsOf = (deck, name) => { const o = ordEntry(deck, name)?.ord; return o ? [{ q: o.q, from: o.from, at: o.at }, ...(o.more || [])] : []; };
+function setOrds(deck, name, list) {
   for (const c of deck.cards) if (c.name === name) delete c.ord;
-  const e = ordEntry(deck, name); if (e && ord) e.ord = ord;
+  const [first, ...more] = list.filter(o => o.q > 0), e = ordEntry(deck, name);
+  if (e && first) e.ord = { q: first.q, from: first.from, at: first.at, ...(more.length ? { more } : {}) };
   saveDeckSoon(deck);
 }
-function orderModal(deck, names, miss) {
+// samma ställe och dag blir en rad
+function addOrd(list, o) {
+  const same = list.find(x => x.from === o.from && x.at === o.at);
+  if (same) { same.q = Math.min(99, same.q + o.q); return list; }
+  return [...list, o];
+}
+// edit = vilken av kortets beställningar som ändras (annars läggs en ny till)
+function orderModal(deck, names, miss, edit = null) {
   const one = names.length === 1 ? miss.find(m => m.name === names[0]) : null;
-  const last = (() => { try { return localStorage.getItem('lv-ord-shop') || 'Cardmarket'; } catch { return 'Cardmarket'; } })();
-  openModal(`<div class="row"><h2 style="margin:0">Beställt</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
+  const old = edit != null ? ordsOf(deck, names[0])[edit] : null;
+  const last = old ? old.from : (() => { try { return localStorage.getItem('lv-ord-shop') || 'Cardmarket'; } catch { return 'Cardmarket'; } })();
+  openModal(`<div class="row"><h2 style="margin:0">${old ? 'Ändra beställning' : 'Beställt'}</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
     <p class="small muted">${one ? esc(one.name) : `${names.length} kort, med det antal som saknas`}</p>
-    ${one ? `<label class="small row">Antal <input type="number" id="ordQ" min="1" max="99" value="${one.missing}" style="width:5rem"></label>` : ''}
+    ${one && !old && one.ords.length ? `<p class="small">📦 ${one.ords.map(o => `${o.q} från <b>${esc(o.from)}</b>`).join(', ')}</p>` : ''}
+    ${one ? `<label class="small row">Antal <input type="number" id="ordQ" min="1" max="99" value="${old ? old.q : one.toBuy || 1}" style="width:5rem"></label>` : ''}
     <div class="seg" id="ordShop" style="flex-wrap:wrap;margin:.5rem 0">${ORD_SHOPS.map(s => `<button data-s="${esc(s)}" class="${s === last ? 'on' : ''}">${esc(s)}</button>`).join('')}<button data-s="" class="${ORD_SHOPS.includes(last) ? '' : 'on'}">Annat…</button></div>
-    <input type="text" id="ordOther" placeholder="Var? t.ex. Tradera" maxlength="40" value="${ORD_SHOPS.includes(last) ? '' : esc(last)}" ${ORD_SHOPS.includes(last) ? 'hidden' : ''} style="width:100%">
+    <input type="text" id="ordOther" placeholder="Var? t.ex. Facebook" maxlength="40" value="${ORD_SHOPS.includes(last) ? '' : esc(last)}" ${ORD_SHOPS.includes(last) ? 'hidden' : ''} style="width:100%">
     <div class="row" style="margin-top:.8rem"><span class="spacer"></span><button class="btn primary" id="ordGo">Spara</button></div>`, box => {
     let shop = ORD_SHOPS.includes(last) ? last : '';
     $('#ordShop', box).onclick = e => {
@@ -1792,7 +1803,8 @@ function orderModal(deck, names, miss) {
       try { localStorage.setItem('lv-ord-shop', from); } catch {}
       for (const n of names) {
         const m = miss.find(x => x.name === n); if (!m) continue;
-        setOrd(deck, n, { q: one ? Math.max(1, Math.min(99, +$('#ordQ', box).value || 1)) : m.missing, from, at });
+        const q = one ? Math.max(1, Math.min(99, Math.floor(+$('#ordQ', box).value) || 1)) : m.toBuy, list = ordsOf(deck, n);
+        if (old) { list[edit] = { ...old, q, from }; setOrds(deck, n, list); } else setOrds(deck, n, addOrd(list, { q, from, at }));
       }
       tabBuy.sel?.clear(); closeModal(); render();
       toast(`${names.length === 1 ? names[0] : names.length + ' kort'} markerat som beställt från ${from}`);
@@ -1802,7 +1814,12 @@ function orderModal(deck, names, miss) {
 function tabBuy(deck, tab) {
   const miss = missingCards(deck);
   // det som är beställt räknas inte som "att köpa"
-  for (const m of miss) { const o = ordOf(deck, m.name); m.ordered = o ? Math.min(o.q, m.missing) : 0; m.toBuy = m.missing - m.ordered; }
+  for (const m of miss) {
+    // n = så många av beställningen som leken behöver, i = plats i listan
+    let left = m.missing;
+    m.ords = ordsOf(deck, m.name).map((o, i) => { const n = Math.min(o.q, left); left -= n; return { ...o, i, n }; }).filter(o => o.n > 0);
+    m.toBuy = left; m.ordered = m.missing - left;
+  }
   const buyList = miss.filter(m => m.toBuy > 0), ordList = miss.filter(m => m.ordered > 0);
   // Cardmarket-listan tar med allt som är kvar att köpa, om man inte väljer bort butikskorten
   let wantsAll = true;
@@ -1822,7 +1839,7 @@ function tabBuy(deck, tab) {
   const checked = miss.filter(m => S.alara[m.name]).length;
   const wants = (checked && !wantsAll ? rest : buyList).map(m => `${m.toBuy} ${m.name}`).join('\n');
   const ordShops = {};
-  for (const m of ordList) { const o = ordOf(deck, m.name); (ordShops[o.from] ||= []).push({ ...m, at: o.at }); }
+  for (const m of ordList) for (const o of m.ords) (ordShops[o.from] ||= []).push({ name: m.name, ordered: o.n, at: o.at, i: o.i });
   const inBuilt = Object.fromEntries(takenCards(deck).map(x => [x.name, x.where]));
   if (S.cloud && !S.trades) loadTrades().then(() => S.tab === 'kop' && tab.isConnected && render());
   const offers = tradeIndex();
@@ -1851,11 +1868,11 @@ function tabBuy(deck, tab) {
               : o ? `<div class="offer">${offerHtml(o)}${dear ? `<div class="small warn" title="Butikerna har bara dyrare versioner i lager">Dyrt – billigaste versionen ca ${kr(cmKr(m.name))} på Cardmarket</div>` : ''}
                   ${r.offers.length > 1 ? `<details class="small"><summary class="muted">${r.offers.length - 1} till</summary>${r.offers.filter(x => x !== o).map(x => `<div>${offerHtml(x)}</div>`).join('')}</details>` : ''}</div>`
               : '<span class="pill warn">ej i lager</span>';
-            const fr = offers[m.name.toLowerCase()] || [], od = ordOf(deck, m.name);
+            const fr = offers[m.name.toLowerCase()] || [];
             return `<tr data-name="${esc(m.name)}" class="${m.toBuy ? '' : 'ordered'}"><td class="b-chk"><input type="checkbox" data-sel ${sel.has(m.name) ? 'checked' : ''} aria-label="Välj ${esc(m.name)}"></td><td class="b-name"><span data-img="${esc(info?.image || '')}">${esc(m.name)}</span><div class="muted small">ca ${krE(info?.eur)}${inBuilt[m.name] ? ` · du har kortet i ${esc(inBuilt[m.name])}` : ''}</div>
-                ${m.ordered ? `<div class="small ord-tag">📦 Beställt ${m.ordered} från <b>${esc(od.from)}</b>${od.at ? ` · ${esc(od.at)}` : ''}${m.toBuy ? ` · ${m.toBuy} kvar att köpa` : ''}</div>` : ''}</td>
+                ${m.ords.map(o => `<div class="small ord-tag"><span>📦 Beställt ${o.n} från <b>${esc(o.from)}</b>${o.at ? ` · ${esc(o.at)}` : ''}</span><span class="ord-btns"><button class="btn small" data-arrived="${o.i}" title="Beställningen har kommit – läggs i samlingen">Kommit ✓</button><button class="icon-btn" data-ordedit="${o.i}" title="Ändra beställning" aria-label="Ändra beställning">✎</button><button class="icon-btn" data-unord="${o.i}" title="Ångra beställt" aria-label="Ångra beställt">✕</button></span></div>`).join('')}${m.ordered && m.toBuy ? `<div class="small muted">${m.toBuy} kvar att köpa</div>` : ''}</td>
               <td class="num b-n">${m.missing}</td><td class="b-al">${cell}</td>${S.cloud ? `<td class="small b-fr">${fr.map(t => `<div title="Till byte">⇄ ${esc(t.ownerName)} har ${t.qty}</div>`).join('') || '<span class="muted">–</span>'}</td>` : ''}<td class="b-links"><div class="links">${buyLinks(m.name, true)}</div></td>
-              <td class="b-act"><div class="row" style="gap:.3rem;flex-wrap:nowrap">${m.ordered ? `<button class="btn small" data-arrived title="Beställningen har kommit – läggs i samlingen">Kommit ✓</button><button class="icon-btn" data-unord title="Ångra beställt">✕</button>` : `<button class="btn small" data-ord title="Markera som beställt">Beställt…</button><button class="btn small" data-got title="Jag har köpt/fått kortet">Har ✓</button>`}</div></td></tr>`;
+              <td class="b-act"><div class="row" style="gap:.3rem;flex-wrap:nowrap">${m.toBuy ? `<button class="btn small" data-ord title="Markera som beställt">${m.ordered ? 'Beställt fler…' : 'Beställt…'}</button>` : ''}${m.ordered ? '' : '<button class="btn small" data-got title="Jag har köpt/fått kortet">Har ✓</button>'}</div></td></tr>`;
           }).join('')}</tbody></table></div>
       </div>
       <div class="grid" style="align-content:start">
@@ -1869,7 +1886,7 @@ function tabBuy(deck, tab) {
         </div>
         ${ordList.length ? `<div class="card"><h2>Beställt, väntar på</h2>
           ${Object.entries(ordShops).map(([shop, l]) => `<h3 style="margin:.6rem 0 .2rem">${esc(shop)} <span class="muted small">(${l.reduce((a, m) => a + m.ordered, 0)} kort)</span></h3>
-            <ul class="small ord-list">${l.map(m => `<li data-name="${esc(m.name)}"><span>${m.ordered} ${esc(m.name)}</span><span class="muted">${esc(m.at || '')}</span><span class="spacer"></span><button class="btn small" data-arrived>Kommit ✓</button></li>`).join('')}</ul>
+            <ul class="small ord-list">${l.map(m => `<li data-name="${esc(m.name)}"><span>${m.ordered} ${esc(m.name)}</span><span class="muted">${esc(m.at || '')}</span><span class="spacer"></span><button class="btn small" data-arrived="${m.i}">Kommit ✓</button></li>`).join('')}</ul>
             ${l.length > 1 ? `<button class="btn small" data-arrived-shop="${esc(shop)}">Allt från ${esc(shop)} har kommit</button>` : ''}`).join('')}
         </div>` : ''}
         ${(x => x.length ? `<div class="card"><h2>Billigare alternativ</h2><p class="small muted">De dyraste korten du saknar. Tryck för att se billigare kort som gör samma sak.</p>
@@ -1915,28 +1932,32 @@ function tabBuy(deck, tab) {
   if ($('#prSel')) $('#prSel').onclick = () => printProxies(miss.filter(m => sel.has(m.name)).flatMap(m => Array(m.missing).fill(m.name)));
   $('#gotSel').onclick = async () => {
     const body = {};
-    for (const m of miss) if (sel.has(m.name)) { body[m.name] = ownTarget(m.name, deck, m.qty); if (ordOf(deck, m.name)) setOrd(deck, m.name, null); }
+    for (const m of miss) if (sel.has(m.name)) { body[m.name] = ownTarget(m.name, deck, m.qty); if (ordsOf(deck, m.name).length) setOrds(deck, m.name, []); }
     Object.assign(S.collection, body);
     await api('/api/collection', { method: 'PUT', body });
     toast(`${Object.keys(body).length} kort lagda i samlingen`); sel.clear(); render();
   };
-  const arrived = async names => {
+  // pick(o) väljer vilka av kortets beställningar som har kommit
+  const arrived = async (names, pick) => {
     for (const name of names) {
       const m = miss.find(x => x.name === name); if (!m) continue;
-      await setOwned(name, (S.collection[name] || 0) + m.ordered);
-      const o = ordOf(deck, name); setOrd(deck, name, o && o.q > m.ordered ? { ...o, q: o.q - m.ordered } : null);
+      const got = m.ords.filter(pick), list = ordsOf(deck, name);
+      for (const o of got) list[o.i].q -= o.n;
+      setOrds(deck, name, list);
+      await setOwned(name, (S.collection[name] || 0) + got.reduce((a, o) => a + o.n, 0));
     }
     toast(`${names.length === 1 ? names[0] : names.length + ' kort'} lagt i samlingen`); render();
   };
   tab.addEventListener('click', async e => {
     const ob = e.target.closest('[data-ord]'); if (ob) return orderModal(deck, [ob.closest('tr').dataset.name], miss);
-    const un = e.target.closest('[data-unord]'); if (un) { setOrd(deck, un.closest('tr').dataset.name, null); return render(); }
-    const ar = e.target.closest('[data-arrived]'); if (ar) return arrived([ar.closest('[data-name]').dataset.name]);
-    const as = e.target.closest('[data-arrived-shop]'); if (as) return arrived(ordList.filter(m => ordOf(deck, m.name)?.from === as.dataset.arrivedShop).map(m => m.name));
+    const un = e.target.closest('[data-unord]'); if (un) { const n = un.closest('tr').dataset.name; setOrds(deck, n, ordsOf(deck, n).filter((o, i) => i !== +un.dataset.unord)); return render(); }
+    const oe = e.target.closest('[data-ordedit]'); if (oe) return orderModal(deck, [oe.closest('tr').dataset.name], miss, +oe.dataset.ordedit);
+    const ar = e.target.closest('[data-arrived]'); if (ar) return arrived([ar.closest('[data-name]').dataset.name], o => o.i === +ar.dataset.arrived);
+    const as = e.target.closest('[data-arrived-shop]'); if (as) { const here = o => o.from === as.dataset.arrivedShop; return arrived(ordList.filter(m => m.ords.some(here)).map(m => m.name), here); }
     const b = e.target.closest('[data-got]'); if (!b) return;
     const name = b.closest('tr').dataset.name;
     const need = deck.cards.filter(c => c.name === name && c.board !== 'maybe').reduce((a, c) => a + c.qty, 0);
-    await setOwned(name, ownTarget(name, deck, need)); if (ordOf(deck, name)) setOrd(deck, name, null); render();
+    await setOwned(name, ownTarget(name, deck, need)); if (ordsOf(deck, name).length) setOrds(deck, name, []); render();
   });
   // körningen fortsätter även om sidan ritas om; knappen visar bara läget
   $('#bgMax').onchange = e => {
