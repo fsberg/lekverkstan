@@ -9,6 +9,6 @@ window.LV_CONFIG = {
   // Cloudflare Turnstile (robotkontroll): den PUBLIKA site key. Tom = ingen robotkontroll.
   TURNSTILE_SITEKEY: '0x4AAAAAAG17SZSHYS4MI-Ey',
   // Länk för frivilliga bidrag (t.ex. https://ko-fi.com/namn). Tom = ingen stöd-knapp visas.
-  DONATE_URL: '',
+  DONATE_URL: 'https://ko-fi.com/manakeep',
   SUPABASE_KEY: 'sb_publishable_DXJDL64kE2BYfi4W0sMNNw_L4HR6unH',
 };
