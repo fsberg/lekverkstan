@@ -4619,11 +4619,16 @@ function tabLeader(el) {
     const t = leaderboard(rows);
     const past = seasons.filter(k => k < cur).map(k => ({ k, top: leaderboard(all.filter(g => seasonOf(g.played_on) === k)).list[0] })).filter(x => x.top);
     const rec = S.v15 ? groupRecords(all) : [];
-    el.innerHTML = `<div class="row small" style="margin-bottom:.6rem;flex-wrap:wrap"><span class="muted">Säsong</span><div class="seg" id="seasonSeg">${seasons.slice(0, 6).map(k => `<button data-season="${k}" class="${sel === k ? 'on' : ''}">${esc(seasonName(k))}${k === cur ? ' (nu)' : ''}</button>`).join('')}<button data-season="alla" class="${sel === 'alla' ? 'on' : ''}">Alla</button></div></div>
+    // kompisar i spelgruppen som inte delar sina matcher syns inte – säg det, i stället för att listan ser tom ut
+    const shown = new Set(all.map(g => (g.player || '').toLowerCase()));
+    const hidden = [...new Map((S.groups || []).flatMap(gr => gr.members || []).filter(m => !m.me && m.name && !shown.has(m.name.toLowerCase())).map(m => [m.id, m.name])).values()];
+    const andList = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' och ' + a[a.length - 1] : a[0];
+    const hiddenNote = hidden.length ? `<p class="small next" style="margin:.6rem 0"><span>👥 <b class="notranslate">${esc(andList(hidden))}</b> ${hidden.length > 1 ? 'syns inte här än. De behöver slå på' : 'syns inte här än. Hen behöver slå på'} <b>Visa mina matcher i topplistan</b> här på sin egen topplista. Matcher man loggar syns bara för en själv tills man gör det.</span></p>` : '';
+    el.innerHTML = `${!S.profile.share ? `<div class="next" style="margin-bottom:.8rem"><span>Du syns inte i topplistan. Slå på <b>Visa mina matcher i topplistan</b> så räknas dina matcher med.</span></div>` : ''}<div class="row small" style="margin-bottom:.6rem;flex-wrap:wrap"><span class="muted">Säsong</span><div class="seg" id="seasonSeg">${seasons.slice(0, 6).map(k => `<button data-season="${k}" class="${sel === k ? 'on' : ''}">${esc(seasonName(k))}${k === cur ? ' (nu)' : ''}</button>`).join('')}<button data-season="alla" class="${sel === 'alla' ? 'on' : ''}">Alla</button></div></div>
       <div class="grid cols-2"><div class="grid" style="align-content:start">
       <div class="card"><h2>Topplista${sel === 'alla' ? '' : ' · ' + esc(seasonName(sel))}</h2>${sel === cur ? `<p class="muted small">Säsongen pågår till ${['', '31 mars', '30 juni', '30 september', '31 december'][+cur.slice(-1)]}. Flest segrar vinner.</p>` : ''}${t.list.length ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>Spelare</th><th class="num">Vinster</th><th class="num">Matcher</th><th class="num">Andel</th><th>Bästa lek</th></tr></thead><tbody>
         ${t.list.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.name)}</b></td><td class="num">${p.win}</td><td class="num">${p.n}</td><td class="num">${Math.round(p.pct * 100)} %</td><td class="small">${esc(p.best?.name || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ingen delar sina matcher än.</p>'}
-        ${shareBox}</div>
+        ${hiddenNote}${shareBox}</div>
       ${t.vs.length ? `<div class="card"><h2>Vem mot vem</h2><table class="small"><tbody>${t.vs.map(v => `<tr><td>${esc(v.a)}</td><td class="num"><b>${v.wa}–${v.wb}</b></td><td>${esc(v.b)}</td></tr>`).join('')}</tbody></table>
         <p class="muted small">Räknas när namnet står i Mot-fältet, som i delade matcher.</p></div>` : ''}</div>
       <div class="card" style="align-self:start"><h2>Bästa lekar</h2>${t.decks.length ? `<div class="table-scroll"><table><thead><tr><th>Lek</th><th>Spelare</th><th class="num">V/M</th><th class="num">Andel</th></tr></thead><tbody>

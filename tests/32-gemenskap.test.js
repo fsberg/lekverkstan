@@ -78,6 +78,10 @@ const inQ = (back, day) => { const d = new Date(now.getFullYear(), q * 3 - back 
   const top = () => $$('#grpL table')[0].textContent;
   ok(/Kalle/.test(top()) && !/Jonte/.test(top().split('Kalle')[0]), 'Kalle leder säsongen');
   ok(/Säsongsvinnare/.test($('#grpL').textContent) && /🏆\s*Jonte/.test($('#grpL').textContent), 'Jonte vann förra säsongen');
+  // kompisar i spelgruppen som inte delar sina matcher nämns i stället för att bara saknas
+  w.S.groups = [{ id: 'g1', name: 'G', members: [{ id: 'me', name: 'S', me: true }, { id: 'u2', name: 'Jonte' }, { id: 'u3', name: 'Oskar' }] }];
+  w.render(); await waitFor(() => $('#seasonSeg'), 4000);
+  ok(/Oskar/.test($('#grpL').textContent) && /syns inte här än/.test($('#grpL').textContent) && !/Jonte\s+syns inte/.test($('#grpL').textContent), 'Oskar som inte delar nämns, Jonte som delar gör det inte');
   $('#seasonSeg [data-season="alla"]').click(); await sleep(20);
   ok(/^\s*1\s*Jonte/.test($$('#grpL tbody tr')[0].textContent), 'Alla: Jonte först');
   const rec = [...$$('.records tr')].map(tr => tr.textContent.replace(/\s+/g, ' '));
