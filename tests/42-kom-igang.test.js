@@ -30,7 +30,6 @@ const waitFor = async (fn, ms = 3000) => { for (let i = 0; i < ms / 50 && !fn();
   await waitFor(() => $('.onboard'));
   ok($('.onboard') && /0 av 4 klart/.test($('.onboard').textContent), 'Kom igång visas med 4 steg');
   ok($('#modal').hidden, 'ingen namn-popup vid start');
-  ok($$count(d, '#app a[href="#/bygg"]') === 1, 'Bygg från samlingen finns bara en gång');
   $('#obName').value = 'Nisse'; $('#obNameOk').click();
   await waitFor(() => /1 av 4 klart/.test($('.onboard')?.textContent || ''));
   ok(puts[0]?.name === 'Nisse' && /1 av 4 klart/.test($('.onboard').textContent) && $('[data-ob="deck"]'), 'namnet sparas och nästa steg är en lek');
@@ -50,8 +49,12 @@ const waitFor = async (fn, ms = 3000) => { for (let i = 0; i < ms / 50 && !fn();
 
   w.location.hash = '#/'; await sleep(200);
   ok(/2 av 4 klart/.test($('.onboard')?.textContent || ''), 'spelgruppen räknas som klar');
+  ok(/Nyheter/.test($('#app').textContent) && $('.bottom-nav [data-nav="hem"]').classList.contains('on') && $('.home-links a[href="#/lekar"]'), 'Hem: nyheter och genvägar');
+  ok(!$('[data-nav=hem] .badge'), 'nyhetsmärket försvinner när man sett startsidan');
   $('#obHide').click(); await sleep(50);
   ok(!$('.onboard') && w.localStorage.getItem('lv-onboard') === 'done', 'Dölj tar bort listan');
+  w.location.hash = '#/lekar'; await sleep(150);
+  ok($$count(d, '#app a[href="#/bygg"]') === 1 && $('#newDeck') && /Mina lekar/.test($('#app h1').textContent), 'Lekar på egen sida, Bygg från samlingen en gång');
   // menyerna: Kompisar samlar spelgrupp, publika lekar och byten; Spela har bara spelandet
   ok($('.top nav [data-nav="kompisar"]') && !$('.top nav [data-nav="utforska"]') && $('.bottom-nav [data-nav="kompisar"]') && !$('.bottom-nav [data-nav="set"]'), 'Kompisar i menyerna, Set ur flikraden');
   w.location.hash = '#/utforska/forslag'; await sleep(150);

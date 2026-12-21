@@ -691,7 +691,7 @@ function updateProfBtn() {
 }
 function setNav(which) {
   $$('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === which));
-  $$('#bnMore').forEach(b => b.classList.toggle('on', !['lekar', 'samling', 'matcher', 'kompisar'].includes(which)));
+  $$('#bnMore').forEach(b => b.classList.toggle('on', !['hem', 'lekar', 'samling', 'matcher', 'kompisar'].includes(which)));
   $$('#profBtn').forEach(b => b.classList.toggle('on', which === 'profil'));
   $$('.top nav a').forEach(a => {
     a.classList.toggle('on', a.dataset.nav === which);
@@ -730,7 +730,7 @@ function onboardHtml() {
 }
 function bindOnboard() {
   if ($('#obHide')) $('#obHide').onclick = () => { try { localStorage.setItem('lv-onboard', 'done'); } catch {} render(); };
-  $$('[data-ob="deck"]').forEach(b => b.onclick = () => $('#newDeck')?.click());
+  $$('[data-ob="deck"]').forEach(b => b.onclick = () => { if ($('#newDeck')) return $('#newDeck').click(); location.hash = '#/lekar'; setTimeout(() => $('#newDeck')?.click(), 60); });
   if ($('#obNameOk')) {
     $('#obName').onkeydown = e => { if (e.key === 'Enter') $('#obNameOk').click(); };
     $('#obNameOk').onclick = async () => {
@@ -739,6 +739,56 @@ function bindOnboard() {
       catch (e) { toast('Kunde inte spara: ' + e.message, 4000); }
     };
   }
+}
+// ---------- Hem: startsidan för inloggade ----------
+// Nyheter skrivs här, nyast först. d = datum, t = rubrik, b = text, l = länk i appen (valfri)
+const NEWS = [
+  { d: '2026-12-21', t: 'Ny startsida', b: 'Här samlas nyheter, genvägar och det som är på gång. Dina lekar finns under Lekar som vanligt.' },
+  { d: '2026-12-21', t: 'Stöd Manakeep', b: 'Manakeep är gratis och utan reklam. Vill du hjälpa till att hålla appen igång finns det nu en Ko-fi-sida för frivilliga bidrag.' },
+  { d: '2026-12-20', t: 'Flera beställningar av samma kort', b: 'Under Köpa kan du nu beställa samma kort från flera ställen, till exempel två från Tradera och ett från Cardmarket. Varje beställning markeras som kommen för sig.' },
+  { d: '2026-12-20', t: 'Community', b: 'Skriv inlägg, sök kort hos alla som har dem till byte, hitta spelare och lägg upp event. Under Profil väljer du om andra ska kunna hitta dig.', l: '#/community' },
+  { d: '2026-12-20', t: 'Fler format', b: 'Förutom Commander och Modern finns nu Standard, Pioneer, Legacy, Vintage, Pauper, Brawl, Pauper Commander, Oathbreaker och Fritt. Lekarna kontrolleras mot reglerna för varje format.' },
+  { d: '2026-12-20', t: 'Egna anteckningar i lekarna', b: 'Under Lista → Anteckningar kan du skriva privata anteckningar med datum. Bara du ser dem.' },
+  { d: '2026-12-18', t: 'Hela köplistan till Cardmarket', b: 'Önskelistan för Cardmarket tar nu med alla kort du har kvar att köpa. Vill du bara ha korten som butikerna saknar kan du välja det.' },
+];
+const newsSeen = () => { try { return localStorage.getItem('lv-news-seen') || ''; } catch { return ''; } };
+const newsUnread = () => { const seen = newsSeen(); return seen ? NEWS.filter(n => n.d > seen).length : Math.min(NEWS.length, 3); };
+function updateNewsBadge() {
+  const n = newsUnread();
+  $$('[data-nav=hem]').forEach(a => { const b = a.querySelector('.badge') || (n ? a.appendChild(Object.assign(document.createElement('span'), { className: 'badge' })) : null); if (b) { if (n) b.textContent = n; else b.remove(); } });
+}
+function viewHome() {
+  setNav('hem');
+  const seen = newsSeen(), name = S.cloud ? (S.profile?.name || '').trim() : '';
+  const cards = Object.values(S.collection || {}).reduce((a, n) => a + (+n || 0), 0);
+  const recent = S.decks.slice().sort((a, b) => b.updated - a.updated).slice(0, 4);
+  const don = donateUrl();
+  const fmtD = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+  const newsLi = n => `<li class="news-it"><div class="row small"><span class="muted">${fmtD(n.d)}</span>${!seen || n.d > seen ? '<span class="pill good">Nytt</span>' : ''}</div><b>${esc(n.t)}</b><p class="small">${esc(n.b)}</p>${n.l ? `<a class="small" href="${esc(n.l)}">Visa →</a>` : ''}</li>`;
+  const evs = (S.posts || []).filter(p => p.kind === 'event' && p.event_at && new Date(p.event_at) >= new Date(Date.now() - 3600e3)).sort((a, b) => a.event_at.localeCompare(b.event_at)).slice(0, 3);
+  if (S.cloud && S.v20 && !S.posts && !viewHome.pl) { viewHome.pl = true; loadPosts().then(() => { if (['', '#', '#/'].includes(location.hash)) render(); }).catch(() => {}); }
+  const links = [['#/lekar', '🃏', 'Lekar', S.decks.length ? `${S.decks.length} st` : ''], ['#/samling', '📚', 'Samling', cards ? `${cards.toLocaleString('sv-SE')} kort` : ''], ['#/liv', '❤️', 'Livräknare', ''],
+    ...(S.cloud ? [['#/community', '👥', 'Community', '']] : []), ...(S.v3 ? [['#/onskelista', '♡', 'Önskelista', S.wishlist.length ? `${S.wishlist.length} kort` : '']] : []), ['#/regler', '📖', 'Regler', '']];
+  $('#app').innerHTML = `<div class="row"><h1>${name ? `Hej ${esc(name)}!` : 'Välkommen till Manakeep'}</h1></div>
+    ${onboardHtml()}
+    <nav class="home-links" aria-label="Genvägar">${links.map(([h, ic, t, sub]) => `<a class="card" href="${h}"><span class="hl-ic" aria-hidden="true">${ic}</span><b>${t}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</a>`).join('')}</nav>
+    <div class="grid cols-2 home-grid">
+      <div class="card"><h2>Nyheter</h2>
+        <ul class="news">${NEWS.slice(0, 4).map(newsLi).join('')}</ul>
+        ${NEWS.length > 4 ? `<details><summary class="small muted">Äldre nyheter (${NEWS.length - 4})</summary><ul class="news">${NEWS.slice(4).map(newsLi).join('')}</ul></details>` : ''}</div>
+      <div class="grid" style="align-content:start">
+        ${recent.length ? `<div class="card"><div class="row"><h2 style="margin:0">Senaste lekarna</h2><span class="spacer"></span><a class="small" href="#/lekar">Alla lekar →</a></div>
+          <ul class="home-decks">${recent.map(d => { const art = deckArt(d); return `<li><a href="#/lek/${d.id}"><span class="hd-art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></span><span><b>${esc(d.name)}</b><span class="small muted">${FORMAT_SV[d.format] || ''} · ${deckTotal(d)} kort</span></span></a></li>`; }).join('')}</ul></div>` : ''}
+        ${evs.length ? `<div class="card"><div class="row"><h2 style="margin:0">Kommande event</h2><span class="spacer"></span><a class="small" href="#/community/event">Alla event →</a></div>
+          <ul class="home-ev">${evs.map(p => `<li><b>${new Date(p.event_at).toLocaleString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>${p.place ? ` · ${esc(p.place)}` : ''}<div class="small">${esc(p.body.slice(0, 120))}</div></li>`).join('')}</ul></div>` : ''}
+        <div class="card"><h2>Om Manakeep</h2>
+          <p class="small">Bygg lekar, håll koll på samlingen och spela Magic med kompisarna. Allt är gratis, utan reklam och utan spårning.</p>
+          <div class="row">${don ? `<a class="btn primary" href="${esc(don)}" target="_blank" rel="noopener">☕ Stöd Manakeep</a>` : ''}<a class="btn" href="#/om">Om appen och integritet</a></div></div>
+      </div>
+    </div>`;
+  bindOnboard();
+  try { localStorage.setItem('lv-news-seen', NEWS[0].d); } catch {}
+  updateNewsBadge();
 }
 function viewDecks() {
   setNav('lekar');
@@ -763,10 +813,8 @@ function viewDecks() {
       <label class="small">Sortera <select id="deckSort"><option value="updated">Senast ändrad</option><option value="owned">Mest komplett</option><option value="name">Namn</option></select></label>
       <a class="btn" href="#/bygg">Bygg från samlingen</a>
       <button class="btn primary" id="newDeck">+ Ny lek</button></div>
-    ${onboardHtml()}
     ${S.cloud && !S.profile.name && onboardDone() ? '<div class="next small" style="margin-top:.8rem"><span>Du har inget namn än. Det behövs för att andra ska se vem du är.</span><a class="btn small" href="#/profil">Sätt ditt namn</a></div>' : ''}
-    ${S.decks.length ? `<div class="deck-grid">${tiles}</div>` : onboardDone() ? `<div class="card empty" style="margin-top:1rem"><p>Inga lekar än. Tryck på <b>+ Ny lek</b> och klistra gärna in en lista från Moxfield eller Archidekt.</p></div>` : ''}`;
-  bindOnboard();
+    ${S.decks.length ? `<div class="deck-grid">${tiles}</div>` : `<div class="card empty" style="margin-top:1rem"><p>Inga lekar än. Tryck på <b>+ Ny lek</b> och klistra gärna in en lista från Moxfield eller Archidekt.</p></div>`}`;
   $('#deckSort').value = sortBy;
   $('#deckSort').onchange = e => { try { localStorage.setItem('lv-sort', e.target.value); } catch {} render(); };
   $('#newDeck').onclick = () => openModal(`
@@ -816,7 +864,7 @@ function nextStep(deck) {
 function viewDeck(id) {
   setNav('lekar');
   const deck = S.decks.find(d => d.id === id);
-  if (!deck) { $('#app').innerHTML = '<div class="empty">Leken finns inte. <a href="#/">Tillbaka</a></div>'; return; }
+  if (!deck) { $('#app').innerHTML = '<div class="empty">Leken finns inte. <a href="#/lekar">Tillbaka</a></div>'; return; }
   markDeckBase(deck);
   const missingInfo = deck.cards.filter(c => !S.cards[c.name] && !S.notFound.has(c.name)).map(c => c.name);
   if (missingInfo.length && !viewDeck.loading) {
@@ -832,7 +880,7 @@ function viewDeck(id) {
   viewDeck.last = viewDeck.last || {}; viewDeck.last[cur[0]] = S.tab;
   $('#app').innerHTML = `
     <div class="row deck-head">
-      <a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a>
+      <a href="#/lekar" class="icon-btn dh-back" aria-label="Tillbaka">←</a>
       <input type="text" id="deckName" value="${esc(deck.name)}" style="font-size:1.3rem;font-weight:700;flex:1;min-width:180px;border-color:transparent;background:transparent">
       <select id="deckFormat">${fmtOptions(deck.format)}</select>
       ${S.cloud ? `<label class="small row chip-tog" title="${S.v11 ? 'Publika lekar syns under Community för dem i dina spelgrupper.' : 'Publika lekar syns för alla inloggade under Community.'} Bara du kan ändra dem."><input type="checkbox" id="deckPublic" ${deck.public ? 'checked' : ''}> Publik</label>` : ''}
@@ -867,7 +915,7 @@ function viewDeck(id) {
   });
   const delDeck = () => openModal(`<h2>Radera "${esc(deck.name)}"?</h2><p class="muted">Din samling påverkas inte.</p>
     <p class="row"><span class="spacer"></span><button class="btn" data-close>Avbryt</button><button class="btn danger" id="delOk">Radera</button></p>`, box => {
-    $('#delOk', box).onclick = async () => { await api('/api/decks/' + deck.id, { method: 'DELETE' }); S.decks = S.decks.filter(d => d !== deck); closeModal(); location.hash = '#/'; };
+    $('#delOk', box).onclick = async () => { await api('/api/decks/' + deck.id, { method: 'DELETE' }); S.decks = S.decks.filter(d => d !== deck); closeModal(); location.hash = '#/lekar'; };
   });
   $$('.tabs button, .subtabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   $$('[data-next]').forEach(b => b.onclick = () => {
@@ -2302,7 +2350,7 @@ function profileHead() {
       <div class="prof-head"><div class="av-big" aria-hidden="true">${name ? esc(name.trim()[0].toUpperCase()) : '👤'}</div>
         <div class="who">${S.cloud ? `<b>${name ? esc(name) : 'Inget namn än'}</b><span class="small muted">${esc(S.profile?.email || '')}</span>` : '<b>Den här enheten</b><span class="small muted">Lokalt läge, inget konto</span>'}</div></div>
       <div class="prof-stats">
-        <a href="#/"><b>${S.decks.length}</b><span>lekar</span></a>
+        <a href="#/lekar"><b>${S.decks.length}</b><span>lekar</span></a>
         <a href="#/samling"><b>${cards.toLocaleString('sv-SE')}</b><span>kort</span></a>
         <a href="#/matcher"><b>${rec.n}</b><span>matcher</span></a>
         <a href="#/matcher/analys"><b>${rec.n ? rec.pct + ' %' : '–'}</b><span>vinster</span></a>
@@ -2999,7 +3047,7 @@ function viewCompare(aId, bId) {
   setNav('lekar');
   const A = findDeck(aId), B = findDeck(bId);
   if ((!A || !B) && S.cloud && !S.publicDecks) { $('#app').innerHTML = skel('Hämtar…'); loadPublic().then(render); return; }
-  if (!A || !B) { $('#app').innerHTML = '<div class="empty">Någon av lekarna finns inte längre. <a href="#/">Tillbaka</a></div>'; return; }
+  if (!A || !B) { $('#app').innerHTML = '<div class="empty">Någon av lekarna finns inte längre. <a href="#/lekar">Tillbaka</a></div>'; return; }
   const unknown = [...A.cards, ...B.cards].map(c => c.name).filter(n => !S.cards[n] && !S.notFound.has(n));
   if (unknown.length && !viewCompare.loading) { viewCompare.loading = true; ensureCards(unknown).catch(() => {}).finally(() => { viewCompare.loading = false; render(); }); }
   const a = deckSummary(A), b = deckSummary(B);
@@ -3014,7 +3062,7 @@ function viewCompare(aId, bId) {
   const onlyA = [...a.names].filter(([n]) => !b.names.has(n)), onlyB = [...b.names].filter(([n]) => !a.names.has(n)), both = [...a.names].filter(([n]) => b.names.has(n));
   const list = (l, other) => l.length ? `<ul class="small cmplist">${l.sort((x, y) => x[0].localeCompare(y[0])).map(([n, q]) => `<li><span data-img="${esc(S.cards[n]?.image || '')}">${q > 1 ? q + ' ' : ''}${esc(n)}</span>${other && other.get(n) !== q ? ` <span class="muted">(${other.get(n)} i den andra)</span>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Inga.</p>';
   const roleKeys = Object.keys(a.roles);
-  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1 style="margin:0">Jämför lekar</h1></div>
+  $('#app').innerHTML = `<div class="row"><a href="#/lekar" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1 style="margin:0">Jämför lekar</h1></div>
     <div class="grid cols-2" style="margin-top:1rem">
       <div class="card"><table><thead><tr><th></th><th class="num"><span class="dot a"></span> <a href="${link(A)}">${esc(A.name)}</a></th><th class="num"><span class="dot b"></span> <a href="${link(B)}">${esc(B.name)}</a></th></tr></thead><tbody>
         ${row('Format', FORMAT_SV[A.format], FORMAT_SV[B.format])}
@@ -4259,7 +4307,7 @@ const fmtSeg = st => `<div class="seg" id="bdFmt" role="group" aria-label="Forma
 function bindFmt(st) { $('#bdFmt').onclick = e => { const b = e.target.closest('[data-fmt]'); if (b && st.fmt !== b.dataset.fmt) { st.fmt = b.dataset.fmt; render(); } }; }
 
 function viewBuildModern(st) {
-  const head = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}`;
+  const head = `<div class="row"><a href="#/lekar" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}`;
   const m = S.modernMeta;
   if (!m || st.mLoading) {
     $('#app').innerHTML = head + (st.mErr ? `<div class="card empty">${esc(st.mErr)}</div>` : `<div class="card bd-step"><h2><span class="step">1</span> Välj lek ur metan</h2>${skel('Hämtar Modern-metan…', 6)}</div>`);
@@ -4389,7 +4437,7 @@ function viewBuild() {
     return [...TYPE_ORDER, 'Other'].filter(t => g[t]).map(t => `<h4>${esc(TYPE_SV[t] || t)} <span class="muted">${g[t].length}</span></h4><ul class="bd-list">${g[t].sort((a, b) => a.localeCompare(b)).map(n => cardRow(n, buy)).join('')}</ul>`).join('');
   };
   const own = p ? p.spells.length + p.lands.length : 0, total = p ? 1 + own + p.missing.length + p.nb : 0;
-  $('#app').innerHTML = `<div class="row"><a href="#/" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}
+  $('#app').innerHTML = `<div class="row"><a href="#/lekar" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h1>Bygg från samlingen</h1></div>${fmtSeg(st)}
     <p class="muted small">Välj en befälhavare, så föreslår Manakeep en Commander-lek av kort du redan har lediga.</p>
     <div class="card bd-step"><h2><span class="step">1</span> Välj befälhavare</h2>
       <div class="add-bar" id="bdCmd"></div>
@@ -5159,7 +5207,8 @@ function render() {
   else if ((m = h.match(/^\/set(?:\/([\w-]{2,8}))?\/?$/))) { const code = m[1] || ''; lazyView('sets', () => typeof viewSets === 'function', () => viewSets(code), 'set'); }
   else if (h.startsWith('/installningar') || h.startsWith('/profil')) viewSettings();
   else if (h.startsWith('/om')) viewAbout();
-  else viewDecks();
+  else if (h.startsWith('/lekar')) viewDecks();
+  else viewHome();
   if (render.last === h) scrollTo(0, scroll); else scrollTo(0, 0);
   render.last = h;
 }

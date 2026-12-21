@@ -42,7 +42,7 @@ const ID1 = '11111111-1111-1111-1111-111111111111', ID2 = '22222222-2222-2222-22
   ok(w.deckArt(w.S.decks[0]) === U('art_crop', ID3), 'vald bild används');
   ok(puts.some(b => b.cover === U('art_crop', ID3)), 'bilden sparas');
   ok(!$('.modal:not([hidden])') || !$('#covBody'), 'rutan stängs');
-  w.location.hash = '#/'; await sleep(100);
+  w.location.hash = '#/lekar'; await sleep(100);
   ok(($('.deck-tile .art')?.getAttribute('style') || '').includes(ID3), 'leklistan visar den valda bilden');
   w.location.hash = '#/lek/d1'; await sleep(100);
   $('#deckMore').click(); await sleep(20); $('#mCover').click(); await sleep(20);

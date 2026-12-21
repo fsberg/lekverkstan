@@ -27,6 +27,7 @@
   // namnet frågas efter i Kom igång-listan på startsidan
   if (!S.v3) $$('[data-nav=onskelista]').forEach(a => a.remove());
   updateWishBadge();
+  updateNewsBadge();
   const names = new Set([...S.decks.flatMap(d => d.cards.map(c => c.name)), ...Object.keys(S.collection), ...S.wishlist.map(w => w.name)]);
   render();
   if (names.size) { await ensureCards([...names]).catch(() => {}); render(); }

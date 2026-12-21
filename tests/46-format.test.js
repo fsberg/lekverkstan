@@ -57,7 +57,7 @@ const CARDS = { 'Lightning Bolt': card('Lightning Bolt', 'Instant', { standard: 
   ok(w.parseList('4 Lightning Bolt\n\n2 Mountain', 'pauper').some(c => c.board === 'side'), 'import: tom rad = sidolek även i Pauper');
   ok(/^Commander\n1 Krenko/.test(w.exportText({ format: 'brawl', cards: [{ name: 'Krenko, Mob Boss', qty: 1, board: 'commander' }, main('Mountain', 59)] })), 'export: Brawl får Commander-rubrik');
   // ny lek i Pioneer
-  await waitFor(() => $('#newDeck')); $('#newDeck').click();
+  w.location.hash = '#/lekar'; await waitFor(() => $('#newDeck')); $('#newDeck').click();
   await waitFor(() => $('#ndFmt'));
   ok([...$('#ndFmt').options].map(o => o.textContent).join(',').includes('Pioneer'), 'formatlistan har fler format');
   $('#ndFmt').value = 'pioneer'; $('#nd-name').value = 'Pio'; $('#nd-ok').click();
