@@ -610,7 +610,17 @@
     }
     if (p === '/api/community/players') {
       if (!v20) return [];
-      return (await rpc('lv_player_search', { p_q: String(url.searchParams.get('q') || '').slice(0, 40) })) || [];
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 40);
+      if (q) return (await rpc('lv_player_search', { p_q: q })) || [];
+      // alla som valt att synas, 50 åt gången (lv_player_list kommer med v21; innan dess bara namnen)
+      const off = Math.max(0, Math.min(100000, parseInt(url.searchParams.get('offset'), 10) || 0));
+      try { return (await rpc('lv_player_list', { p_offset: off })) || []; }
+      catch {
+        if (off) return [];
+        const ids = (await rpc('lv_community_ids')) || [];
+        const nm = ids.length ? (await rpc('lv_names', { p_ids: ids.slice(0, 500) })) || [] : [];
+        return nm.filter(x => x.name).sort((a, b) => a.name.localeCompare(b.name, 'sv')).slice(0, 50).map(x => ({ user_id: x.user_id, name: x.name, decks: null, trades: null }));
+      }
     }
     const plm = p.match(/^\/api\/community\/player\/([0-9a-f-]{36})$/);
     if (plm) {

@@ -5062,10 +5062,10 @@ function bindPosts(box) {
     }
   });
 }
-const visBox = () => S.v20 ? `<label class="chk small"><input type="checkbox" data-commvis ${S.profile.community ? 'checked' : ''}><span style="flex:1;min-width:12rem">Synas i community – andra kan hitta mig när de söker på namn och se mina publika lekar och kort till byte</span></label>` : '';
+const visBox = () => S.v20 ? `<label class="chk small"><input type="checkbox" data-commvis ${S.profile.community ? 'checked' : ''}><span style="flex:1;min-width:12rem">Synas i community – andra ser mig i spelarlistan och kan se mina publika lekar och kort till byte</span></label>` : '';
 async function setCommunityVis(on, el) {
   if (on && !S.profile.name) { if (el) el.checked = false; return toast('Sätt ditt namn under Profil först', 3500); }
-  try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, community: on } }); S.profile.community = on; toast(on ? 'Nu kan andra hitta dig i community' : 'Du syns inte längre i spelarsök'); }
+  try { await api('/api/profile', { method: 'PUT', body: { name: S.profile.name, community: on } }); S.profile.community = on; toast(on ? 'Nu kan andra hitta dig i community' : 'Du syns inte längre i spelarlistan'); }
   catch (err) { if (el) el.checked = !on; toast('Kunde inte spara: ' + err.message, 4000); }
 }
 document.addEventListener('change', e => { if (e.target.matches('[data-commvis]')) setCommunityVis(e.target.checked, e.target); });
@@ -5133,18 +5133,38 @@ function commCards(cm) {
     if (e.target.closest('#ccWant')) { viewCommunity.draft = { kind: 'wanted', card: st.q }; location.hash = '#/community'; }
   };
 }
+// spelare som själva valt att synas i community: hela listan (50 åt gången) och sök på namn
 function commPlayers(cm) {
-  const st = commPlayers.st || (commPlayers.st = { q: '', res: null });
-  cm.innerHTML = `<div class="card"><div class="row"><input type="search" id="cpQ" placeholder="Sök spelare på namn…" value="${esc(st.q)}" style="flex:1" minlength="2"><button class="btn primary" id="cpGo">Sök</button></div>
-      <p class="small muted">Det finns ingen lista över alla medlemmar. Du hittar bara de som själva valt att synas i community, och bara genom att söka på namnet (minst 2 tecken).</p>${visBox()}</div>
-    <div id="cpRes">${st.res == null ? '' : st.res.length ? `<div class="card"><ul class="cp-list">${st.res.map(u => `<li><a href="#/community/spelare/${esc(u.user_id)}"><b class="notranslate">${esc(u.name)}</b></a><span class="muted small">${u.decks} publika lekar · ${u.trades} kort till byte</span></li>`).join('')}</ul></div>` : '<div class="card empty">Ingen som syns i community heter så.</div>'}</div>`;
+  const st = commPlayers.st || (commPlayers.st = { q: '', res: null, all: null, more: false, busy: false });
+  if (st.all == null && !st.busy) {
+    st.busy = true;
+    api('/api/community/players').then(r => { st.all = r || []; st.more = st.all.length >= 50; }, e => { st.all = []; toast(e.message, 4000); })
+      .finally(() => { st.busy = false; if (location.hash.startsWith('#/community/spelare')) render(); });
+  }
+  const list = st.q ? st.res : st.all;
+  const row = u => `<li><a href="#/community/spelare/${esc(u.user_id)}"><b class="notranslate">${esc(u.name)}</b></a>${u.user_id === S.profile.id ? ' <span class="pill">du</span>' : ''}${u.decks != null ? `<span class="muted small">${u.decks} publika lekar · ${u.trades} kort till byte</span>` : ''}</li>`;
+  cm.innerHTML = `<div class="card"><div class="row"><input type="search" id="cpQ" placeholder="Sök spelare på namn…" value="${esc(st.q)}" style="flex:1"><button class="btn primary" id="cpGo">Sök</button>${st.q ? '<button class="btn" id="cpClear">Visa alla</button>' : ''}</div>
+      <p class="small muted">Här syns bara de som själva valt att synas i community.</p>${visBox()}</div>
+    <div id="cpRes">${list == null ? `<div class="card">${skel('Hämtar spelare…', 3)}</div>`
+      : list.length ? `<div class="card">${st.q ? `<p class="small muted" style="margin-top:0">${list.length} träffar på "${esc(st.q)}"</p>` : `<p class="small muted" style="margin-top:0">${list.length}${st.more ? '+' : ''} spelare</p>`}<ul class="cp-list">${list.map(row).join('')}</ul>
+        ${!st.q && st.more ? `<button class="btn small" id="cpMore" style="margin-top:.6rem">Visa fler</button>` : ''}</div>`
+      : `<div class="card empty">${st.q ? 'Ingen som syns i community heter så.' : 'Ingen har valt att synas i community än.'}</div>`}</div>`;
   const go = async () => {
-    const q = $('#cpQ').value.trim(); if (q.length < 2) return toast('Skriv minst 2 tecken', 2500);
+    const q = $('#cpQ').value.trim();
+    if (!q) { st.q = ''; return render(); }
+    if (q.length < 2) return toast('Skriv minst 2 tecken', 2500);
     st.q = q;
     try { st.res = await api('/api/community/players?q=' + encodeURIComponent(q)); } catch (e) { st.res = []; toast(e.message, 4000); }
     render();
   };
   $('#cpGo').onclick = go; $('#cpQ').onkeydown = e => { if (e.key === 'Enter') go(); };
+  if ($('#cpClear')) $('#cpClear').onclick = () => { st.q = ''; st.res = null; render(); };
+  if ($('#cpMore')) $('#cpMore').onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await api('/api/community/players?offset=' + st.all.length) || []; st.all.push(...r.filter(x => !st.all.some(y => y.user_id === x.user_id))); st.more = r.length >= 50; }
+    catch (err) { toast(err.message, 4000); }
+    render();
+  };
 }
 function commPlayer(cm, id) {
   const c = commPlayer.cache || (commPlayer.cache = {});
@@ -5163,12 +5183,26 @@ function commPlayer(cm, id) {
   const myB = t => (S.bookings || []).find(b => b.mine && b.seller === p.id && b.name === t.name && ['requested', 'accepted'].includes(b.status));
   const need = new Set(S.decks.flatMap(d => missingCards(d).map(m => m.name)));
   const me = p.id === S.profile.id;
+  const ui = commPlayer.ui?.id === id ? commPlayer.ui : (commPlayer.ui = { id, f: '', all: false });
+  // korten du saknar först, sedan i bokstavsordning
+  const trades = p.trades.map((t, i) => ({ ...t, i, need: need.has(t.name) && !me })).sort((a, b) => b.need - a.need || a.name.localeCompare(b.name));
+  const nNeed = trades.filter(t => t.need).length, LIM = 24;
+  const tradeLi = t => `<li><span class="notranslate cp-tn" data-img="${esc(S.cards[t.name]?.image || scryImg(t.name))}">${t.qty > 1 ? t.qty + ' ' : ''}${esc(t.name)}</span>${t.need ? ' <span class="pill good">du saknar</span>' : ''}<span class="spacer"></span><span class="muted small">${krE(S.cards[t.name]?.eur)}</span>
+    ${S.v4 && !me ? (b => b ? ` <span class="pill">${BOOK_SV[b.status]}</span>` : ` <button class="btn small" data-cpbook="${t.i}">Fråga</button>`)(myB(t)) : ''}</li>`;
+  const tradeList = () => {
+    const f = ui.f.trim().toLowerCase(), hit = f ? trades.filter(t => t.name.toLowerCase().includes(f)) : trades;
+    const show = f || ui.all ? hit : hit.slice(0, LIM);
+    return hit.length ? `<ul class="cp-trades">${show.map(tradeLi).join('')}</ul>${show.length < hit.length ? `<button class="btn small" id="cpAll" style="margin-top:.6rem">Visa alla ${hit.length} kort</button>` : ''}` : '<p class="muted small">Inget kort matchar.</p>';
+  };
   cm.innerHTML = `<div class="row" style="margin:.4rem 0"><a href="#/community/spelare" class="icon-btn dh-back" aria-label="Tillbaka">←</a><h2 style="margin:0" class="notranslate">${esc(p.name)}</h2>${me ? '<span class="pill">du</span>' : ''}</div>
-    <div class="grid cols-2"><div><h3>Publika lekar</h3>${p.decks.length ? `<div class="deck-grid">${p.decks.map(d => { const art = deckArt(d), share = ownedShare(d); return `<a class="card deck-tile" href="#/publik/${d.id}"><div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></div>
+    <h3>Publika lekar</h3>${p.decks.length ? `<div class="deck-grid cp-decks">${p.decks.map(d => { const art = deckArt(d), share = ownedShare(d); return `<a class="card deck-tile" href="#/publik/${d.id}"><div class="art" style="${art ? `background-image:url('${esc(art).replace(/'/g, '%27')}')` : ''}"></div>
         <div class="body"><b>${esc(d.name)}</b><div class="row small" style="margin-top:.3rem"><span class="pill">${FORMAT_SV[d.format]}</span><span class="pill">${deckTotal(d)} kort</span></div>
-        ${me ? '' : `<div class="ownbar"><div style="width:${share * 100}%"></div></div><div class="muted small">Du äger ${Math.round(share * 100)} %</div>`}</div></a>`; }).join('')}</div>` : '<p class="muted">Inga publika lekar.</p>'}</div>
-      <div class="card"><h2>Till byte <span class="muted small">${p.trades.length} kort</span></h2>${p.trades.length ? `<ul class="cp-trades">${p.trades.map((t, i) => `<li><span class="notranslate" data-img="${esc(S.cards[t.name]?.image || scryImg(t.name))}">${t.qty > 1 ? t.qty + ' ' : ''}${esc(t.name)}</span>${need.has(t.name) && !me ? ' <span class="pill good">du saknar</span>' : ''}<span class="spacer"></span><span class="muted small">${krE(S.cards[t.name]?.eur)}</span>
-          ${S.v4 && !me ? (b => b ? ` <span class="pill">${BOOK_SV[b.status]}</span>` : ` <button class="btn small" data-cpbook="${i}">Fråga</button>`)(myB(t)) : ''}</li>`).join('')}</ul>` : '<p class="muted">Inga kort till byte.</p>'}</div></div>`;
+        ${me ? '' : `<div class="ownbar"><div style="width:${share * 100}%"></div></div><div class="muted small">Du äger ${Math.round(share * 100)} %</div>`}</div></a>`; }).join('')}</div>` : '<p class="muted">Inga publika lekar.</p>'}
+    <div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0">Till byte <span class="muted small">${p.trades.length} kort${nNeed ? ` · ${nNeed} som du saknar` : ''}</span></h2><span class="spacer"></span>
+        ${p.trades.length > 8 ? `<input type="search" id="cpTF" placeholder="Filtrera…" value="${esc(ui.f)}" style="max-width:14rem">` : ''}</div>
+      <div id="cpT">${p.trades.length ? tradeList() : '<p class="muted">Inga kort till byte.</p>'}</div></div>`;
+  if ($('#cpTF')) $('#cpTF').oninput = e => { ui.f = e.target.value; $('#cpT').innerHTML = tradeList(); };
+  $('#cpT').addEventListener('click', e => { if (e.target.id === 'cpAll') { ui.all = true; $('#cpT').innerHTML = tradeList(); } });
   cm.onclick = e => { const b = e.target.closest('[data-cpbook]'); if (!b) return; if (!S.bookings) return toast('Hämtar bokningar, försök igen', 2500); const t = p.trades[+b.dataset.cpbook]; bookModal({ owner: p.id, ownerName: p.name, name: t.name, qty: t.qty }); };
 }
 

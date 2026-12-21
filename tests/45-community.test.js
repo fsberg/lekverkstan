@@ -69,12 +69,15 @@ const card = name => ({ name, type_line: 'Artifact', color_identity: [], legalit
   ok(/Draft/.test($('#cm .grid > div').textContent), 'eventet visas bland kommande');
   // spelarsök
   w.location.hash = '#/community/spelare'; await waitFor(() => $('#cpQ'));
-  ok(/ingen lista över alla medlemmar/.test($('#cm').textContent) && !$('.cp-list'), 'ingen medlemslista innan man söker');
-  $('#cpQ').value = 'L'; $('#cpGo').click(); await sleep(50);
-  ok(!calls.some(c => c[0].startsWith('/api/community/players')), 'minst 2 tecken krävs');
-  $('#cpQ').value = 'Li'; $('#cpGo').click();
   await waitFor(() => $('.cp-list'));
+  ok(/Lisa/.test($('.cp-list').textContent) && calls.some(c => c[0] === '/api/community/players') && /valt att synas/.test($('#cm').textContent), 'listan visar de som valt att synas, utan sökning');
+  const nCalls = calls.length;
+  $('#cpQ').value = 'L'; $('#cpGo').click(); await sleep(50);
+  ok(!calls.slice(nCalls).some(c => c[0].startsWith('/api/community/players')), 'sök kräver minst 2 tecken');
+  $('#cpQ').value = 'Li'; $('#cpGo').click();
+  await waitFor(() => $('#cpClear'));
   ok(/Lisa/.test($('.cp-list').textContent), 'sökning hittar spelaren');
+  ok(calls.some(c => c[0] === '/api/community/players?q=Li') && $('#cpClear'), 'sökningen går till servern och kan rensas');
   $('[data-commvis]').click(); await sleep(50);
   ok(profile.community === true, 'man kan välja att synas i community');
   w.location.hash = '#/community/spelare/' + other;
