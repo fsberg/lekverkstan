@@ -97,7 +97,7 @@ function slimCard(c) {
     id: c.id, set: c.set,
     scryfall: c.scryfall_uri,
     any_number: /A deck can have any number of cards named/i.test(c.oracle_text || ''),
-    commander_ok: /Legendary.*Creature/i.test(c.type_line || '') || /can be your commander/i.test(c.oracle_text || ''),
+    commander_ok: /Legendary.*(Creature|Vehicle|Background)/.test((c.type_line || '').split(' // ')[0]) || (/Legendary.*Spacecraft/.test(c.type_line || '') && c.power != null) || /can be your commander/i.test(c.oracle_text || ''),
     game_changer: !!c.game_changer,
     v: 3, at: Date.now(),
   };

@@ -78,7 +78,7 @@ function viewSets(code) {
     <div id="setList"><div class="card"><p class="muted">Hämtar set från Scryfall…</p></div></div></div>`;
   const draw = list => {
     const box = $('#setList'); if (!box) return;
-    const q = st.q.trim().toLowerCase(), seen = setSeen(), today = new Date().toISOString().slice(0, 10);
+    const q = st.q.trim().toLowerCase(), seen = setSeen(), today = localDay();
     const known = new Set([...SET_TYPES.vanliga, ...SET_TYPES.commander]);
     const shown = list.filter(s => (st.type === 'alla' || (st.type === 'ovrigt' ? !known.has(s.type) : SET_TYPES[st.type].includes(s.type)))
       && (!q || s.name.toLowerCase().includes(q) || s.code === q));

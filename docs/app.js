@@ -4,6 +4,8 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// datum här och nu, inte i UTC (annars blir det gårdagens datum strax efter midnatt)
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const kr = n => n == null ? '–' : n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr';
 const eur = n => n == null ? '–' : '€' + n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -77,10 +79,36 @@ async function ensureCards(names, fresh) {
   return missing;
 }
 
+// Sparar strax efter senaste ändringen. Varje lek har sin egen väntetid, så att två lekar inte tar ut varandra.
 const saveDeckSoon = (() => {
-  let t;
-  return deck => { logDeckChange(deck); clearTimeout(t); t = setTimeout(() => api('/api/decks/' + deck.id, { method: 'PUT', body: deck }).catch(e => toast('Kunde inte spara: ' + e.message)), 350); };
+  const wait = new Map(); // id -> { t, deck }
+  const send = id => {
+    const w = wait.get(id); if (!w) return;
+    clearTimeout(w.t); wait.delete(id);
+    return api('/api/decks/' + id, { method: 'PUT', body: w.deck }).catch(e => toast('Kunde inte spara: ' + e.message, 4000));
+  };
+  const f = deck => { logDeckChange(deck); clearTimeout(wait.get(deck.id)?.t); wait.set(deck.id, { deck, t: setTimeout(() => send(deck.id), 350) }); };
+  f.flush = () => Promise.all([...wait.keys()].map(send));
+  f.cancel = id => { clearTimeout(wait.get(id)?.t); wait.delete(id); };
+  return f;
 })();
+// appen läggs undan eller stängs: spara direkt i stället för att vänta
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDeckSoon.flush(); });
+addEventListener('pagehide', () => saveDeckSoon.flush());
+// leken var ändrad på en annan enhet och har slagits ihop i databasen (backend.js): ta in det i leken på skärmen
+addEventListener('lv-deck-merged', ev => {
+  const { id, was, deck: got } = ev.detail, deck = S.decks.find(d => d.id === id);
+  if (!deck) return;
+  const next = window.LV_MERGE(was, deck, got), key = c => c.board + '|' + c.name, old = {};
+  for (const c of deck.cards) (old[key(c)] ||= []).push(c);
+  // samma kortobjekt behålls, så att en öppen kortruta fortsätter att gälla rätt kort
+  const cards = next.cards.map(c => { const o = old[key(c)]?.shift(); if (!o) return c; for (const k of Object.keys(o)) delete o[k]; return Object.assign(o, c); });
+  Object.assign(deck, next, { cards, cover: next.cover || '', updated: got.updated });
+  logBase.set(deck, deckCounts(deck));
+  toast('Leken var ändrad på en annan enhet. Ändringarna är ihopslagna.', 4500);
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+  if (!typing && $('#modal').hidden && (location.hash.startsWith('#/lek/' + id) || location.hash.startsWith('#/lekar'))) ensureCards(cards.map(c => c.name)).catch(() => {}).finally(render);
+});
 // ---------- ändringslogg per lek (v14) ----------
 // Varje sparning jämförs med förra läget; ändringar samma dag slås ihop. deck.log = [{ d, c: { namn: +/-antal } }], nyast först.
 const logBase = new WeakMap();
@@ -94,7 +122,7 @@ function logDeckChange(deck) {
   const diff = {};
   for (const n of new Set([...Object.keys(before), ...Object.keys(now)])) { const v = (now[n] || 0) - (before[n] || 0); if (v) diff[n] = v; }
   if (!Object.keys(diff).length) return;
-  const day = new Date().toISOString().slice(0, 10), log = Array.isArray(deck.log) ? deck.log : [];
+  const day = localDay(), log = Array.isArray(deck.log) ? deck.log : [];
   let e = log[0]?.d === day ? log[0] : null;
   if (!e) { e = { d: day, c: {} }; log.unshift(e); }
   for (const [n, v] of Object.entries(diff)) { const t = (e.c[n] || 0) + v; if (t) e.c[n] = t; else delete e.c[n]; }
@@ -212,6 +240,17 @@ function isFreeQty(name) {
   return BASICS.has(name) || S.cards[name]?.any_number;
 }
 
+// får kortet vara befälhavare? Räknas på framsidan: legendarisk varelse, fordon, rymdskepp som blir varelse,
+// Background (tillsammans med "Choose a Background") och kort som själva säger det. I Brawl även planeswalkers.
+function canCommand(card, fmt = 'commander') {
+  const t = (card?.type_line || '').split(' // ')[0], o = card?.oracle_text || '';
+  if (fmt === 'oathbreaker') return /Planeswalker|Instant|Sorcery/.test(t);
+  if (fmt === 'paupercommander') return /Creature/.test(t);
+  if (/can be your commander/i.test(o)) return true;
+  if (!/Legendary/.test(t)) return false;
+  return /Creature|Vehicle|Background/.test(t) || (/Spacecraft/.test(t) && (!!card.commander_ok || /artifact creature at/i.test(o)))
+    || /isn[’']t on the battlefield, it[’']s an? [^.]*creature/i.test(o) || (fmt === 'brawl' && /Planeswalker/.test(t));
+}
 function deckIssues(deck) {
   const out = [];
   const inDeck = deck.cards.filter(c => c.board === 'main' || c.board === 'commander');
@@ -226,7 +265,7 @@ function deckIssues(deck) {
     const ident = new Set(cmd.flatMap(c => S.cards[c.name]?.color_identity || []));
     for (const c of cmd) {
       const i = S.cards[c.name]; if (!i) continue;
-      if (fmt === 'oathbreaker' ? !/Planeswalker|Instant|Sorcery/.test(i.type_line) : fmt === 'paupercommander' ? !/Creature/.test(i.type_line) : !i.commander_ok) out.push(['bad', `${c.name} kan inte vara befälhavare.`]);
+      if (!canCommand(i, fmt)) out.push(['bad', `${c.name} kan inte vara befälhavare.`]);
     }
     for (const c of inDeck) {
       if (c.qty > 1 && !isFreeQty(c.name)) out.push(['bad', `${c.name}: ${c.qty} ex – ${F.n} tillåter bara 1.`]);
@@ -943,7 +982,7 @@ function viewDeck(id) {
   });
   const delDeck = () => openModal(`<h2>Radera "${esc(deck.name)}"?</h2><p class="muted">Din samling påverkas inte.</p>
     <p class="row"><span class="spacer"></span><button class="btn" data-close>Avbryt</button><button class="btn danger" id="delOk">Radera</button></p>`, box => {
-    $('#delOk', box).onclick = async () => { await api('/api/decks/' + deck.id, { method: 'DELETE' }); S.decks = S.decks.filter(d => d !== deck); closeModal(); location.hash = '#/lekar'; };
+    $('#delOk', box).onclick = async () => { saveDeckSoon.cancel(deck.id); await api('/api/decks/' + deck.id, { method: 'DELETE' }); S.decks = S.decks.filter(d => d !== deck); closeModal(); location.hash = '#/lekar'; };
   });
   $$('.tabs button, .subtabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   $$('[data-next]').forEach(b => b.onclick = () => {
@@ -1005,7 +1044,7 @@ function cardRow(deck, c) {
     <span class="mana">${info ? manaHtml(info.mana_cost) : ''}</span>
     <span class="pr ${ownPrinted(c.name, c.qty) ? 'own' : ''}" title="${ownPrinted(c.name, c.qty) ? 'Räknat på dina versioner' : c.qty > 1 && info?.eur != null ? krE(info.eur) + '/st' : ''}">${cardVal(c.name, c.qty) != null ? krE(cardVal(c.name, c.qty)) : ''}</span>
     <span class="acts">
-      ${isCmdFmt(deck) && c.board !== 'commander' && (deck.format === 'oathbreaker' ? /Planeswalker|Instant|Sorcery/.test(info?.type_line || '') : deck.format === 'paupercommander' ? /Creature/.test(info?.type_line || '') : info?.commander_ok) ? '<button class="icon-btn" data-act="cmd" title="Gör till befälhavare">★</button>' : isCmdFmt(deck) ? '<span class="icon-btn ph" aria-hidden="true"></span>' : ''}
+      ${isCmdFmt(deck) && c.board !== 'commander' && canCommand(info, deck.format) ? '<button class="icon-btn" data-act="cmd" title="Gör till befälhavare">★</button>' : isCmdFmt(deck) ? '<span class="icon-btn ph" aria-hidden="true"></span>' : ''}
       <button class="icon-btn" data-act="plus" title="En till">+</button>
       <button class="icon-btn" data-act="minus" title="En mindre">−</button>
       ${c.board === 'main' ? `<button class="icon-btn" data-act="${isCmdFmt(deck) ? 'maybe' : 'side'}" title="Flytta till ${isCmdFmt(deck) ? 'kanske' : 'sidolek'}">⇢</button>` : '<button class="icon-btn" data-act="main" title="Flytta till huvudleken">⇠</button>'}
@@ -1875,7 +1914,7 @@ function orderModal(deck, names, miss, edit = null) {
       $('#ordOther', box).hidden = !!shop; if (!shop) $('#ordOther', box).focus();
     };
     $('#ordGo', box).onclick = () => {
-      const from = (shop || $('#ordOther', box).value.trim() || 'Okänd').slice(0, 40), at = new Date().toISOString().slice(0, 10);
+      const from = (shop || $('#ordOther', box).value.trim() || 'Okänd').slice(0, 40), at = localDay();
       try { localStorage.setItem('lv-ord-shop', from); } catch {}
       for (const n of names) {
         const m = miss.find(x => x.name === n); if (!m) continue;
@@ -2446,7 +2485,7 @@ function viewSettings() {
   $('#helpAll').onchange = e => { try { localStorage.setItem('lv-help', e.target.checked ? '1' : '0'); } catch {} render(); };
   $('#app').querySelectorAll('#themeSeg, .themes').forEach(g => { g.onclick = e => { const b = e.target.closest('[data-theme-set]'); if (b) { setTheme(b.dataset.themeSet); render(); } }; });
   $('#alarmSel').onchange = e => { try { localStorage.setItem('lv-alarm', String(+e.target.value)); } catch {} updateBell(); };
-  $('#bkDown').onclick = () => { downloadBackup(); toast('Säkerhetskopian laddas ner'); setTimeout(render, 300); };
+  $('#bkDown').onclick = async () => { await downloadBackup(); setTimeout(render, 300); };
   $('#bkFile').onchange = e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) restoreFile(f); };
   $('#priceSeg').onclick = e => {
     const b = e.target.closest('[data-price-set]'); if (!b) return;
@@ -2462,7 +2501,12 @@ function viewSettings() {
   if ($('#pushBox')) renderPush($('#pushBox'));
   if ($('#delMe')) $('#delMe').onclick = deleteMe;
   $$('[data-jump]').forEach(a => a.onclick = e => { e.preventDefault(); const t = document.getElementById(a.dataset.jump); if (t) { t.open = true; t.scrollIntoView?.({ behavior: 'smooth' }); } });
-  if ($('#signOut')) $('#signOut').onclick = () => window.LV_SIGNOUT ? window.LV_SIGNOUT() : location.reload();
+  if ($('#signOut')) $('#signOut').onclick = async () => {
+    if (!window.LV_SIGNOUT) return location.reload();
+    $('#signOut').disabled = true;
+    await Promise.race([Promise.all([saveDeckSoon.flush(), pushStop()]), new Promise(r => setTimeout(r, 3000))]);
+    window.LV_SIGNOUT();
+  };
   if ($('#saveName')) $('#saveName').onclick = async () => {
     const name = $('#dispName').value.trim();
     if (!name) return toast('Skriv ett namn');
@@ -3161,7 +3205,7 @@ function viewGames(sub, arg) {
   if (sub === 'turnering') return viewTourPage(arg);
   if (S.cloud && S.v7 && ['grupp', 'topplista', 'spelkvall'].includes(sub)) return viewGroup();
   setNav('matcher');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   const byDeck = {};
   for (const g of S.games) (byDeck[g.deck_id || 'x:' + g.deck_name] = byDeck[g.deck_id || 'x:' + g.deck_name] || { name: g.deck_name, games: [] }).games.push(g);
   const stats = Object.values(byDeck).map(x => ({ ...x, ...deckRecord(x.games) })).sort((a, b) => b.n - a.n);
@@ -3349,7 +3393,7 @@ function tableVote(g, names, me) {
 function tabHistory(deck, tab) {
   const games = S.games.filter(g => g.deck_id === deck.id).sort((a, b) => a.played_on.localeCompare(b.played_on) || String(a.created || '').localeCompare(String(b.created || '')));
   const log = (deck.log || []).slice().reverse();
-  const born = String(deck.created || '').slice(0, 10) || [log[0]?.d, games[0]?.played_on].filter(Boolean).sort()[0] || new Date().toISOString().slice(0, 10);
+  const born = String(deck.created || '').slice(0, 10) || [log[0]?.d, games[0]?.played_on].filter(Boolean).sort()[0] || localDay();
   const ev = [{ d: born, ic: '🛠', t: 'Leken skapades', s: `${FORMAT_SV[deck.format] || ''}` }];
   for (const e of log) {
     const c = Object.entries(e.c), plus = c.filter(([, v]) => v > 0), minus = c.filter(([, v]) => v < 0);
@@ -3639,7 +3683,7 @@ function viewWishlist() {
 
 // ---------- utlånat ----------
 async function addLoan(name, qty, borrower) {
-  const l = await api('/api/loans', { method: 'POST', body: { name, qty, borrower, lent_on: new Date().toISOString().slice(0, 10) } });
+  const l = await api('/api/loans', { method: 'POST', body: { name, qty, borrower, lent_on: localDay() } });
   S.loans.unshift(l); toast(`↗ ${name} utlånat till ${borrower}`);
 }
 async function returnLoan(id) {
@@ -3881,7 +3925,8 @@ function alarmNotes() {
 function backupData() {
   return {
     app: 'lekverkstan', version: 1, exported: new Date().toISOString(),
-    decks: S.decks.map(d => ({ id: d.id, name: d.name, format: d.format, notes: d.notes || '', cards: d.cards, versions: d.versions || [], built: !!d.built, log: d.log || [] })),
+    decks: S.decks.map(d => ({ id: d.id, name: d.name, format: d.format, notes: d.notes || '', cards: d.cards, versions: d.versions || [], built: !!d.built, public: !!d.public, cover: d.cover || '', log: d.log || [] })),
+    deckNotes: (S.deckNotes || []).map(n => ({ deck: n.deck, body: n.body, created: n.created })),
     collection: S.collection, trade: S.trade || {},
     prints: Object.fromEntries(Object.entries(S.colmeta || {}).filter(([, m]) => m?.prints?.length).map(([n, m]) => [n, m.prints])),
     wishlist: S.wishlist.map(w => ({ name: w.name, qty: w.qty, max_price: w.max_price ?? null })),
@@ -3889,13 +3934,16 @@ function backupData() {
     games: S.games.map(g => ({ deck_id: g.deck_id, deck_name: g.deck_name, played_on: g.played_on, result: g.result, players: g.players, opponents: g.opponents || '', notes: g.notes || '', details: g.details || {} })),
   };
 }
-function downloadBackup() {
+async function downloadBackup() {
+  let notesOk = true;
+  if (S.cloud && S.v20) { try { S.deckNotes = await api('/api/deck-notes'); } catch { notesOk = !!S.deckNotes; } }
   const blob = new Blob([JSON.stringify(backupData(), null, 1)], { type: 'application/json' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `manakeep-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(blob); a.download = `manakeep-${localDay()}.json`;
   document.body.append(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   try { localStorage.setItem('lv-backup-at', String(Date.now())); } catch {}
+  toast(notesOk ? 'Säkerhetskopian laddas ner' : 'Säkerhetskopian laddas ner, men anteckningarna gick inte att hämta och är inte med', notesOk ? 2200 : 6000);
 }
 function restorePlan(b) {
   if (!b || b.app !== 'lekverkstan' || !Array.isArray(b.decks)) throw new Error('Filen är ingen säkerhetskopia från Manakeep');
@@ -3914,14 +3962,20 @@ function restorePlan(b) {
   const games = (Array.isArray(b.games) ? b.games : []).filter(g => g?.deck_name && ['win', 'loss', 'draw'].includes(g.result) && !gHave.has(gk(g)));
   const lk = l => [l.name, l.borrower, l.lent_on].join('|');
   const loans = S.v3 ? (Array.isArray(b.loans) ? b.loans : []).filter(l => l?.name && l.borrower && !S.loans.some(x => lk(x) === lk(l))) : [];
-  return { decks, col, prints, trade, wish, games, loans, exported: str(b.exported, 30) };
+  // anteckningar hör till en lek: samma lek, en likadan lek som redan finns, eller en som läggs till nu
+  const deckId = Object.fromEntries(b.decks.filter(d => d && Array.isArray(d.cards)).map(d => [d.id, ids.has(d.id) ? d.id : S.decks.find(x => sig(x) === sig(d))?.id || null]));
+  const nHave = new Set((S.deckNotes || []).map(n => n.deck + '|' + n.body));
+  const notes = S.cloud && S.v20 ? (Array.isArray(b.deckNotes) ? b.deckNotes : []).filter(n => typeof n?.body === 'string' && n.body.trim() && n.deck in deckId)
+    .map(n => ({ from: n.deck, deck: deckId[n.deck], body: n.body, created: n.created }))
+    .filter(n => n.deck ? !nHave.has(n.deck + '|' + n.body.trim()) : decks.some(d => d.id === n.from)).slice(0, 2000) : [];
+  return { decks, col, prints, trade, wish, games, loans, notes, exported: str(b.exported, 30) };
 }
 async function runRestore(plan, step) {
   const idMap = {};
   for (const d of plan.decks) {
     const nd = await api('/api/decks', { method: 'POST', body: { name: d.name, format: d.format } });
     idMap[d.id] = nd.id;
-    await api('/api/decks/' + nd.id, { method: 'PUT', body: { name: d.name, format: fmtChoices().includes(d.format) ? d.format : 'commander', notes: String(d.notes || ''), cards: d.cards, versions: Array.isArray(d.versions) ? d.versions : [], ...(S.v6 ? { built: !!d.built } : {}), ...(S.v14 && Array.isArray(d.log) ? { log: d.log } : {}) } });
+    await api('/api/decks/' + nd.id, { method: 'PUT', body: { name: d.name, format: fmtChoices().includes(d.format) ? d.format : 'commander', notes: String(d.notes || ''), cards: d.cards, versions: Array.isArray(d.versions) ? d.versions : [], ...(S.v6 ? { built: !!d.built } : {}), ...(d.public === true ? { public: true } : {}), ...(typeof d.cover === 'string' && d.cover ? { cover: d.cover } : {}), ...(S.v14 && Array.isArray(d.log) ? { log: d.log } : {}) } });
     step();
   }
   if (Object.keys(plan.col).length) { await api('/api/collection', { method: 'PUT', body: plan.col }); step(); }
@@ -3930,25 +3984,27 @@ async function runRestore(plan, step) {
   for (const w of plan.wish) { await api('/api/wishlist', { method: 'PUT', body: { name: String(w.name), qty: Math.max(1, w.qty | 0), ...(w.max_price != null ? { max_price: +w.max_price } : {}) } }); step(); }
   for (const g of plan.games) { await api('/api/games', { method: 'POST', body: { ...g, deck_id: idMap[g.deck_id] || (S.decks.some(d => d.id === g.deck_id) ? g.deck_id : null) } }); step(); }
   for (const l of plan.loans) { await api('/api/loans', { method: 'POST', body: l }); step(); }
+  for (const n of plan.notes) { await api('/api/deck-notes', { method: 'POST', body: { deck: n.deck || idMap[n.from], body: n.body, created: n.created } }); step(); }
 }
 async function restoreFile(file) {
   let plan;
+  if (S.cloud && S.v20) { try { S.deckNotes = await api('/api/deck-notes'); } catch (e) { return toast('Kunde inte ladda: ' + e.message, 4500); } }
   try { plan = restorePlan(JSON.parse(await file.text())); } catch (e) { return toast(e instanceof SyntaxError ? 'Filen gick inte att läsa' : e.message, 4500); }
-  const n = plan.decks.length + Object.keys(plan.col).length + plan.prints.length + plan.trade.length + plan.wish.length + plan.games.length + plan.loans.length;
+  const n = plan.decks.length + Object.keys(plan.col).length + plan.prints.length + plan.trade.length + plan.wish.length + plan.games.length + plan.loans.length + plan.notes.length;
   const li = (k, t) => k ? `<li>${t}</li>` : '';
   openModal(`<div class="row"><h2 style="margin:0">Läs in säkerhetskopia</h2><span class="spacer"></span><button class="icon-btn" data-close aria-label="Stäng">✕</button></div>
     <p class="small muted">Kopian är från ${esc(plan.exported.slice(0, 10) || 'okänt datum')}. Bara det som saknas läggs till. Inget tas bort och inget du har nu skrivs över.</p>
     ${n ? `<ul class="small">${li(plan.decks.length, `${plan.decks.length} lekar som saknas: ${esc(plan.decks.slice(0, 5).map(d => d.name).join(', '))}${plan.decks.length > 5 ? '…' : ''}`)}
       ${li(Object.keys(plan.col).length, `${Object.keys(plan.col).length} kort i samlingen där kopian har fler ex`)}
       ${li(plan.prints.length, `versioner för ${plan.prints.length} kort`)}${li(plan.trade.length, `${plan.trade.length} kort till byte`)}
-      ${li(plan.wish.length, `${plan.wish.length} kort på önskelistan`)}${li(plan.games.length, `${plan.games.length} matcher`)}${li(plan.loans.length, `${plan.loans.length} utlånade kort`)}</ul>
+      ${li(plan.wish.length, `${plan.wish.length} kort på önskelistan`)}${li(plan.games.length, `${plan.games.length} matcher`)}${li(plan.loans.length, `${plan.loans.length} utlånade kort`)}${li(plan.notes.length, `${plan.notes.length} anteckningar`)}</ul>
       <div class="progress" id="rsProg" hidden><div style="width:0"></div></div>
       <div class="row"><span class="spacer"></span><button class="btn primary" id="rsGo">Lägg till</button></div>`
       : '<p><b>Allt i kopian finns redan.</b> Det finns inget att lägga till.</p>'}`, box => {
     if (!$('#rsGo', box)) return;
     $('#rsGo', box).onclick = async () => {
       $('#rsGo', box).disabled = true; $('#rsProg', box).hidden = false;
-      const total = plan.decks.length + (Object.keys(plan.col).length ? 1 : 0) + plan.wish.length + plan.games.length + plan.loans.length || 1;
+      const total = plan.decks.length + (Object.keys(plan.col).length ? 1 : 0) + plan.wish.length + plan.games.length + plan.loans.length + plan.notes.length || 1;
       let done = 0;
       try {
         await runRestore(plan, () => { done++; $('div', $('#rsProg', box)).style.width = Math.min(100, done / total * 100) + '%'; });
@@ -4452,7 +4508,7 @@ function viewBuild() {
   if (st.fmt === 'modern') return viewBuildModern(st);
   // hur många lediga kort i samlingen som passar varje befälhavare (färgidentitet och lagligt i Commander)
   const fitCount = cmd => { const id = S.cards[cmd]?.color_identity || []; return names.filter(n => n !== cmd && !BASICS.has(n) && free(n) > 0 && S.cards[n]?.legalities?.commander === 'legal' && (S.cards[n].color_identity || []).every(x => id.includes(x))).length; };
-  const options = names.filter(n => S.cards[n]?.commander_ok && free(n) > 0).map(n => ({ n, fit: fitCount(n) })).sort((a, b) => b.fit - a.fit || a.n.localeCompare(b.n)).map(x => x.n);
+  const options = names.filter(n => canCommand(S.cards[n]) && !/Background/.test(S.cards[n].type_line) && free(n) > 0).map(n => ({ n, fit: fitCount(n) })).sort((a, b) => b.fit - a.fit || a.n.localeCompare(b.n)).map(x => x.n);
   const fitOf = Object.fromEntries(options.map(n => [n, fitCount(n)]));
   const p = st.plan;
   const counts = p ? roleCounts({ cards: planDeckCards(p) }) : null;
@@ -4545,7 +4601,7 @@ function viewBuild() {
 }
 
 // ---------- samlingens värde över tid ----------
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => localDay();
 async function valueSnapshot() {
   if (!S.v7 || S.offline || valueSnapshot.busy || valueSnapshot.done === todayStr()) return;
   valueSnapshot.busy = true;
@@ -4640,7 +4696,7 @@ function tabLeader(el) {
     <p class="muted small">Andra ser resultat, lek, datum och vilka du mötte, men inte dina anteckningar. ${S.profile.name ? '' : 'Sätt ditt namn under <a href="#/profil">Profil</a> först.'}</p>`;
   const draw = all => {
     // säsonger: kvartal. Pågående först, sedan de som har matcher, sist Alla
-    const cur = seasonOf(new Date().toISOString().slice(0, 10));
+    const cur = seasonOf(localDay());
     const seasons = [...new Set([cur, ...all.map(g => seasonOf(g.played_on))])].sort().reverse();
     const sel = tabLeader.season || cur;
     const rows = sel === 'alla' ? all : all.filter(g => seasonOf(g.played_on) === sel);
@@ -4689,6 +4745,12 @@ const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+// notiserna hör till kontot: stäng av dem på den här enheten när man loggar ut
+async function pushStop() {
+  const sub = await pushSub(); if (!sub) return;
+  await api('/api/push-sub', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
+  try { await sub.unsubscribe(); localStorage.removeItem('lv-push-prefs'); } catch {}
+}
 async function pushSub() { try { const r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch { return null; } }
 async function renderPush(box) {
   if (!box) return;
@@ -4756,7 +4818,7 @@ function afterGameSaved(g) {
 }
 function cardsAdded(n) {
   if (!(n > 0)) return;
-  const day = new Date().toISOString().slice(0, 10);
+  const day = localDay();
   let c = { day, n: 0 };
   try { const o = JSON.parse(localStorage.getItem('lv-cards-day') || 'null'); if (o?.day === day) c = o; } catch {}
   const before = c.n; c.n += n;

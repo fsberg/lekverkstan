@@ -28,6 +28,8 @@
     return r;
   };
 
+  // dagens datum här, inte i UTC (annars blir det gårdagens datum strax efter midnatt)
+  const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const colQty = {}; // egna antal, för att veta när ett kort läggs till (sortering på senast inlagt)
   let tradeMap = {}; // egna bytesantal, så att antal aldrig sänks under det som är till byte
   const SM_DEFAULT = 'https://www.svenskamagic.com/kortparmen/index.php?action=search&s_name={q}&tokens=1&special=1&basicland=1&order=name&n=1';
@@ -62,7 +64,7 @@
       eur: c.prices?.eur ? Number(c.prices.eur) : (c.prices?.eur_foil ? Number(c.prices.eur_foil) : null),
       scryfall: c.scryfall_uri,
       any_number: /A deck can have any number of cards named/i.test(c.oracle_text || ''),
-      commander_ok: /Legendary.*Creature/i.test(c.type_line || '') || /can be your commander/i.test(c.oracle_text || ''),
+      commander_ok: /Legendary.*(Creature|Vehicle|Background)/.test((c.type_line || '').split(' // ')[0]) || (/Legendary.*Spacecraft/.test(c.type_line || '') && c.power != null) || /can be your commander/i.test(c.oracle_text || ''),
       eur_foil: c.prices?.eur_foil ? Number(c.prices.eur_foil) : null,
       id: c.id, set: c.set,
       game_changer: !!c.game_changer,
@@ -282,6 +284,7 @@
       if (prev && prev !== user.id) {
         const KEEP = /^lv-(user|theme|lang|sound|help|cards|cards-day|rate|rules|sets|sm-url|scan-auto|view|sort|group|binder|price|alarm|pending-group)$/;
         Object.keys(localStorage).filter(k => k.startsWith('lv-') && !KEEP.test(k)).forEach(k => localStorage.removeItem(k));
+        navigator.serviceWorker?.getRegistration?.().then(r => r?.pushManager?.getSubscription()).then(s => s?.unsubscribe()).catch(() => {});
       }
       localStorage.setItem('lv-user', user.id);
     } catch {}
@@ -315,6 +318,91 @@
   const FMT_ALL = ['commander', 'modern', 'standard', 'pioneer', 'legacy', 'vintage', 'pauper', 'brawl', 'paupercommander', 'oathbreaker', 'casual'];
   const FMT_OK = { includes: f => (v20 ? FMT_ALL : ['commander', 'modern']).includes(f) };
   const deckOut = d => ({ ...d, cover: d.cover || localCovers()[d.id] || '', created: Date.parse(d.created), updated: Date.parse(d.updated) });
+
+  // ---------- spara lekar utan att skriva över det som ändrats på en annan enhet ----------
+  // Allt i en lek som får sparas, tvättat. Bara fält som finns i b kommer med.
+  function deckPatch(b) {
+    const patch = {};
+    if (typeof b.name === 'string') patch.name = b.name.slice(0, 80) || 'Ny lek';
+    if (FMT_OK.includes(b.format)) patch.format = b.format;
+    if (typeof b.notes === 'string') patch.notes = b.notes.slice(0, 5000);
+    if (typeof b.public === 'boolean') patch.public = b.public;
+    if (typeof b.built === 'boolean') patch.built = b.built;
+    if (Array.isArray(b.versions)) patch.versions = b.versions.slice(0, 20);
+    if (v14 && Array.isArray(b.log)) patch.log = cleanLog(b.log);
+    if (v17 && (typeof b.cover === 'string' || b.cover === null)) patch.cover = cleanCover(b.cover) || null;
+    if (Array.isArray(b.cards)) patch.cards = b.cards.filter(c => c && c.name).map(c => ({
+      name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
+      board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',
+      ...(typeof c.cat === 'string' && c.cat ? { cat: c.cat.slice(0, 30) } : {}),
+      ...(c.ord && c.ord.q > 0 ? { ord: { ...cleanOrd(c.ord), ...(Array.isArray(c.ord.more) && c.ord.more.some(o => o?.q > 0) ? { more: c.ord.more.filter(o => o?.q > 0).slice(0, 9).map(cleanOrd) } : {}) } } : {}),
+    }));
+    return patch;
+  }
+  // jämförbar text oavsett i vilken ordning fälten ligger (databasen sorterar om dem)
+  const canon = x => Array.isArray(x) ? '[' + x.map(canon).join() + ']' : x && typeof x === 'object' ? '{' + Object.keys(x).sort().map(k => k + ':' + canon(x[k])).join() + '}' : JSON.stringify(x) ?? 'null';
+  // listor slås ihop rad för rad: det jag ändrat sedan base gäller, resten tas från den andra enheten
+  function mergeList(base, mine, theirs, key) {
+    const group = l => { const m = new Map(); for (const x of l || []) { const k = key(x); if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); } return m; };
+    const B = group(base), M = group(mine), T = group(theirs), out = [];
+    for (const k of new Set([...M.keys(), ...T.keys()])) out.push(...((canon(M.get(k)) !== canon(B.get(k)) ? M.get(k) : T.get(k)) || []));
+    return out;
+  }
+  // ändringsloggen slås ihop per dag och kort
+  function mergeLog(base, mine, theirs) {
+    const rows = l => (l || []).flatMap(e => Object.entries(e.c).map(([n, v]) => ({ d: e.d, n, v }))), days = {};
+    for (const x of mergeList(rows(base), rows(mine), rows(theirs), x => x.d + '|' + x.n)) (days[x.d] ||= {})[x.n] = x.v;
+    return Object.keys(days).sort().reverse().slice(0, 100).map(d => ({ d, c: days[d] }));
+  }
+  // base = läget vi utgick från, mine = det vi vill spara, theirs = det som ligger i databasen nu
+  function mergeDeck(base, mine, theirs) {
+    const b = deckPatch(base), m = deckPatch(mine), t = deckPatch(theirs), out = {};
+    for (const k of Object.keys(m)) {
+      if (k === 'cards') out[k] = mergeList(b[k], m[k], t[k], c => c.board + '|' + c.name);
+      else if (k === 'versions') out[k] = mergeList(b[k], m[k], t[k], v => String(v?.at)).sort((x, y) => String(y?.at).localeCompare(String(x?.at))).slice(0, 20);
+      else if (k === 'log') out[k] = mergeLog(b[k], m[k], t[k]);
+      else out[k] = canon(m[k]) !== canon(b[k]) || !(k in t) ? m[k] : t[k];
+    }
+    return out;
+  }
+  window.LV_MERGE = mergeDeck;
+  const deckRows = new Map(); // id -> raden i databasen som den här fliken utgår från
+  const keepRow = r => deckRows.set(r.id, JSON.parse(JSON.stringify(r))); // egen kopia: leken i minnet ändras hela tiden
+  const deckJobs = new Map(); // id -> sparningar som väntar; en i taget per lek
+  function saveDeck(id, patch) {
+    const q = deckJobs.get(id) || { jobs: [], run: Promise.resolve() }, job = { patch };
+    deckJobs.set(id, q); q.jobs.push(job);
+    const p = q.run.then(() => runSave(id, q, job));
+    q.run = p.catch(() => {});
+    return p;
+  }
+  async function runSave(id, q, job) {
+    q.jobs.shift();
+    const base = deckRows.get(id), sent = job.patch;
+    let patch = sent, expect = base;
+    for (let i = 0; i < 5; i++) {
+      // sparas bara om raden är den vi utgick från (databasen sätter ny tid i updated vid varje sparning)
+      let up = sb.from('lv_decks').update(patch).eq('id', id);
+      if (expect) up = up.eq('updated', expect.updated);
+      const { data, error } = await up.select();
+      fail(error);
+      if (data?.length) {
+        keepRow(data[0]);
+        if (expect !== base) { // ihopslagen med en annan enhets ändringar: väntande sparningar och skärmen ska utgå från det nya
+          const was = { ...base, ...sent };
+          for (const j of q.jobs) j.patch = mergeDeck(was, j.patch, data[0]);
+          window.dispatchEvent(new CustomEvent('lv-deck-merged', { detail: { id, was, deck: deckOut(data[0]) } }));
+        }
+        return data[0];
+      }
+      const now = expect ? await sb.from('lv_decks').select('*').eq('id', id).eq('owner', user.id).maybeSingle() : { data: null };
+      fail(now.error);
+      if (!now.data) throw new Error('Leken finns inte längre. Den kan ha tagits bort på en annan enhet.');
+      expect = now.data;
+      patch = mergeDeck(base, sent, expect);
+    }
+    throw new Error('Leken ändras på en annan enhet just nu. Försök igen.');
+  }
 
   const route = async (path, opts = {}) => {
     const m = (opts.method || 'GET').toUpperCase();
@@ -375,6 +463,8 @@
       v4 = !cm.error;
       for (const k of Object.keys(colQty)) delete colQty[k];
       for (const r of c.data) colQty[r.name] = r.qty;
+      // läget hämtas ibland om bara för användarlistan: då ska lekarna i minnet fortfarande jämföras med det de utgick från
+      for (const r of d.data) if (!deckRows.has(r.id)) keepRow(r);
       return {
         decks: d.data.map(deckOut),
         collection: Object.fromEntries(c.data.map(r => [r.name, r.qty])),
@@ -466,7 +556,7 @@
       fail(error); return data.map(x => ({ ...x, value_eur: +x.value_eur }));
     }
     if (p === '/api/value-log' && m === 'PUT') {
-      const { data, error } = await sb.from('lv_value_log').upsert({ owner: user.id, day: new Date().toISOString().slice(0, 10), value_eur: Math.max(0, +body.value_eur || 0), cards: Math.max(0, body.cards | 0), prices: body.prices || {} })
+      const { data, error } = await sb.from('lv_value_log').upsert({ owner: user.id, day: localDay(), value_eur: Math.max(0, +body.value_eur || 0), cards: Math.max(0, body.cards | 0), prices: body.prices || {} })
         .select('day, value_eur, cards, prices').single();
       fail(error); return { ...data, value_eur: +data.value_eur };
     }
@@ -553,7 +643,7 @@
     }
     if (p === '/api/deck-notes' && m === 'POST') {
       if (!v20) throw new Error('Anteckningar kräver att databasen är uppdaterad (v20)');
-      const { data, error } = await sb.from('lv_deck_notes').insert({ deck: body.deck, body: String(body.body || '').trim().slice(0, 4000) }).select().single();
+      const { data, error } = await sb.from('lv_deck_notes').insert({ deck: body.deck, body: String(body.body || '').trim().slice(0, 4000), ...(Date.parse(body.created) < Date.now() ? { created: new Date(body.created).toISOString(), updated: new Date(body.created).toISOString() } : {}) }).select().single();
       fail(error); return data;
     }
     const dnm = p.match(/^\/api\/deck-notes\/([0-9a-f-]{36})$/);
@@ -667,7 +757,7 @@
     if (p === '/api/games' && m === 'POST') {
       const row = {
         deck_id: body.deck_id || null, deck_name: String(body.deck_name || 'Okänd lek').slice(0, 80),
-        played_on: body.played_on || undefined, result: ['win', 'loss', 'draw'].includes(body.result) ? body.result : 'loss',
+        played_on: body.played_on || localDay(), result: ['win', 'loss', 'draw'].includes(body.result) ? body.result : 'loss',
         players: Math.max(2, Math.min(10, body.players | 0 || 2)), opponents: String(body.opponents || '').slice(0, 300), notes: String(body.notes || '').slice(0, 1000),
         ...(v14 && body.details ? { details: cleanDetails(body.details) } : {}),
       };
@@ -708,7 +798,7 @@
     if (p === '/api/loans' && m === 'POST') {
       const { data, error } = await sb.from('lv_loans').insert({
         name: String(body.name || '').slice(0, 150), qty: Math.max(1, Math.min(99, body.qty | 0 || 1)), borrower: String(body.borrower || '').trim().slice(0, 60),
-        lent_on: body.lent_on || undefined, note: String(body.note || '').slice(0, 200),
+        lent_on: body.lent_on || localDay(), note: String(body.note || '').slice(0, 200),
       }).select().single();
       fail(error); return data;
     }
@@ -718,31 +808,12 @@
       const { data, error } = await sb.from('lv_decks').insert({
         name: String(body.name || 'Ny lek').slice(0, 80), format: FMT_OK.includes(body.format) ? body.format : 'commander',
       }).select().single();
-      fail(error); return deckOut(data);
+      fail(error); keepRow(data); return deckOut(data);
     }
     const dm = p.match(/^\/api\/decks\/([\w-]+)$/);
     if (dm && m === 'PUT') {
-      const patch = {};
-      if (typeof body.name === 'string') patch.name = body.name.slice(0, 80) || 'Ny lek';
-      if (FMT_OK.includes(body.format)) patch.format = body.format;
-      if (typeof body.notes === 'string') patch.notes = body.notes.slice(0, 5000);
-      if (typeof body.public === 'boolean') patch.public = body.public;
-      if (typeof body.built === 'boolean') patch.built = body.built;
-      if (Array.isArray(body.versions)) patch.versions = body.versions.slice(0, 20);
-      if (v14 && Array.isArray(body.log)) patch.log = cleanLog(body.log);
-      if (typeof body.cover === 'string') {
-        const cv = cleanCover(body.cover);
-        if (v17) patch.cover = cv || null;
-        else { const all = localCovers(); if (cv) all[dm[1]] = cv; else delete all[dm[1]]; ls.set('lv-covers', all); }
-      }
-      if (Array.isArray(body.cards)) patch.cards = body.cards.filter(c => c && c.name).map(c => ({
-        name: String(c.name).slice(0, 150), qty: Math.max(1, Math.min(99, c.qty | 0 || 1)),
-        board: ['main', 'side', 'maybe', 'commander'].includes(c.board) ? c.board : 'main',
-        ...(typeof c.cat === 'string' && c.cat ? { cat: c.cat.slice(0, 30) } : {}),
-        ...(c.ord && c.ord.q > 0 ? { ord: { ...cleanOrd(c.ord), ...(Array.isArray(c.ord.more) && c.ord.more.some(o => o?.q > 0) ? { more: c.ord.more.filter(o => o?.q > 0).slice(0, 9).map(cleanOrd) } : {}) } } : {}),
-      }));
-      const { data, error } = await sb.from('lv_decks').update(patch).eq('id', dm[1]).select().single();
-      fail(error); return deckOut(data);
+      if (!v17 && typeof body.cover === 'string') { const cv = cleanCover(body.cover), all = localCovers(); if (cv) all[dm[1]] = cv; else delete all[dm[1]]; ls.set('lv-covers', all); }
+      return deckOut(await saveDeck(dm[1], deckPatch(body)));
     }
     if (dm && m === 'DELETE') { const { error } = await sb.from('lv_decks').delete().eq('id', dm[1]); fail(error); return { ok: true }; }
 

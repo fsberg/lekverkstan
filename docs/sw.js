@@ -1,11 +1,11 @@
 // Manakeep service worker: appen och kortbilder finns kvar utan nät.
 // Appens egna filer hämtas alltid från nätet först (så att uppdateringar syns direkt),
 // bibliotek och kortbilder tas från cachen först.
-const APP = 'lv-app-84', LIB = 'lv-lib-1', IMG = 'lv-img-1';
+const APP = 'lv-app-85', LIB = 'lv-lib-1', IMG = 'lv-img-1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'life.js', 'rules.js', 'tour.js', 'sets.js', 'start.js', 'backend.js', 'config.js', 'i18n.js', 'lang-en.js', 'icon-96.png', 'favicon-32.png', 'fonts/cinzel-latin.woff2', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![APP, LIB, IMG, 'lv-rules'].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -57,7 +57,8 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     if (url.pathname.includes('/api/')) return; // lokala serverns api
     // filer med versionsnummer (?v=…) ändras aldrig: ta dem direkt ur cachen, det gör starten snabb
-    if (url.searchParams.has('v')) e.respondWith(cacheFirst(req, APP));
+    // direkt efter en uppdatering finns de bara under sitt namn utan versionsnummer (från install): använd dem utan nät
+    if (url.searchParams.has('v')) e.respondWith(cacheFirst(req, APP).catch(async () => (await (await caches.open(APP)).match(req, { ignoreSearch: true })) || Response.error()));
     else e.respondWith(networkFirst(req));
   } else if (url.hostname === 'cdn.jsdelivr.net') {
     e.respondWith(cacheFirst(req, LIB));
