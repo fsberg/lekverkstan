@@ -1,0 +1,24 @@
+name: Prisraketer
+on:
+  schedule:
+    - cron: '43 8 * * 1'   # måndagar 08:43 UTC, efter att MTGJSON lagt ut dagens filer
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: price-movers
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/price-movers.mjs docs/data/price-movers.json
+      - name: Spara om något ändrats
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/price-movers.json
+          git diff --cached --quiet || (git commit -m "Prisraketerna uppdaterade" && git pull --rebase && git push)

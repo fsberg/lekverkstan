@@ -743,7 +743,7 @@ function bindOnboard() {
 // ---------- Hem: startsidan för inloggade ----------
 // Nyheter skrivs här, nyast först. d = datum, t = rubrik, b = text, l = länk i appen (valfri)
 const NEWS = [
-  { d: '2026-12-22', t: 'Veckans toppkort', b: 'Startsidan visar nu korten som flest lekar i Modern-metan spelar, och om du redan har dem. Listan uppdateras varje måndag.' },
+  { d: '2026-12-22', t: 'Veckans prisraketer', b: 'Startsidan visar nu vilka kort som gått upp och ner mest i pris på Cardmarket den senaste veckan, och om du har dem. Listan uppdateras varje måndag.' },
   { d: '2026-12-21', t: 'Ny startsida', b: 'Här samlas nyheter, genvägar och det som är på gång. Dina lekar finns under Lekar som vanligt.' },
   { d: '2026-12-21', t: 'Stöd Manakeep', b: 'Manakeep är gratis och utan reklam. Vill du hjälpa till att hålla appen igång finns det nu en Ko-fi-sida för frivilliga bidrag.' },
   { d: '2026-12-20', t: 'Flera beställningar av samma kort', b: 'Under Köpa kan du nu beställa samma kort från flera ställen, till exempel två från Tradera och ett från Cardmarket. Varje beställning markeras som kommen för sig.' },
@@ -758,34 +758,29 @@ function updateNewsBadge() {
   const n = newsUnread();
   $$('[data-nav=hem]').forEach(a => { const b = a.querySelector('.badge') || (n ? a.appendChild(Object.assign(document.createElement('span'), { className: 'badge' })) : null); if (b) { if (n) b.textContent = n; else b.remove(); } });
 }
-// veckans toppkort: de kort (ej länder) som flest Modern-lekar spelar, viktat med hur stor del av metan leken är
-function metaTop(m, k = 6) {
-  const tot = m.archetypes.reduce((a, x) => a + (+x.share || 0), 0) || 1, o = {};
-  for (const a of m.archetypes) for (const [n, , f] of a.main || []) if (!BASICS.has(n)) {
-    const e = (o[n] ||= { name: n, p: 0, decks: [] }); e.p += (+a.share || 0) * f; if (f >= .5) e.decks.push(a.name);
-  }
-  return Object.values(o).sort((x, y) => y.p - x.p).slice(0, 60).filter(x => S.cards[x.name] && !/Land/.test((S.cards[x.name].type_line || '').split(' // ')[0])).slice(0, k).map(x => ({ ...x, p: Math.round(x.p / tot * 100) }));
+// veckans prisraketer: docs/data/price-movers.json skrivs varje måndag av GitHub Actions (scripts/price-movers.mjs)
+const onHome = () => ['', '#', '#/'].includes(location.hash);
+async function loadMovers() {
+  const r = await fetch('data/price-movers.json', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('Kunde inte hämta prisraketerna');
+  const m = await r.json();
+  if (!Array.isArray(m.up) || !Array.isArray(m.down)) throw new Error('Prisraketerna saknas');
+  await ensureCards([...m.up.slice(0, 6), ...m.down.slice(0, 6)].map(x => x.name)).catch(() => {});
+  return m;
 }
-function topCardsHtml() {
-  const m = S.modernMeta;
-  if (viewHome.tk === 'err') return '';
-  if (!m || viewHome.tk !== 'ok') {
-    if (!viewHome.tk) {
-      viewHome.tk = 'load';
-      modernMeta().then(mm => { const c = {}; for (const a of mm.archetypes) for (const [n, , f] of a.main || []) if (!BASICS.has(n)) c[n] = (c[n] || 0) + (+a.share || 0) * f;
-        return ensureCards(Object.keys(c).sort((x, y) => c[y] - c[x]).slice(0, 60)); })
-        .then(() => { viewHome.tk = 'ok'; }, () => { viewHome.tk = 'err'; })
-        .finally(() => { if (['', '#', '#/'].includes(location.hash)) render(); });
-    }
-    return `<div class="card"><h2>Veckans toppkort</h2>${skel('Hämtar metan…', 3)}</div>`;
-  }
-  const top = metaTop(m);
-  if (!top.length) return '';
-  const idx = colIndex();
-  return `<div class="card top-cards"><div class="row"><h2 style="margin:0">Veckans toppkort</h2><span class="muted small">Modern</span><span class="spacer"></span><a class="small" href="#/bygg" data-tcbuild>Bygg en Modern-lek →</a></div>
-    <p class="small muted nohelp">Korten som flest lekar i Modern-metan spelar just nu, enligt MTGTop8. Länder räknas inte. Uppdateras varje måndag.</p>
-    <ul class="tc-list">${top.map(x => { const key = idx[faceKey(x.name)], has = key ? owned(key) : 0, c = S.cards[x.name];
-      return `<li><button class="tc-card" data-popen="${esc(x.name)}" title="${esc(x.decks.slice(0, 4).join(', '))}"><img src="${esc(c?.image || scryImg(x.name, 'normal'))}" alt="" loading="lazy"><b>${esc(x.name)}</b><span class="small muted">i ${x.p} % av metan</span>${has ? `<span class="small good">✓ du har ${has}</span>` : c?.eur != null ? `<span class="small muted">${krE(c.eur)}</span>` : ''}</button></li>`; }).join('')}</ul></div>`;
+function moversHtml() {
+  const st = viewHome.mv ||= {};
+  if (!st.p) st.p = loadMovers().then(m => { st.m = m; }, () => { st.err = true; }).finally(() => { if (onHome()) render(); });
+  if (st.err) return '';
+  if (!st.m) return `<div class="card top-cards"><h2>Veckans prisraketer</h2>${skel('Hämtar priser…', 3)}</div>`;
+  const m = st.m, down = !!st.down, list = (down ? m.down : m.up).slice(0, 6), idx = colIndex();
+  if (!m.up.length && !m.down.length) return '';
+  const fd = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+  return `<div class="card top-cards"><div class="row"><h2 style="margin:0">Veckans prisraketer</h2><span class="muted small">${fd(m.from)} – ${fd(m.updated)}</span><span class="spacer"></span>
+      <div class="seg small" id="mvSeg" role="group" aria-label="Prisändring"><button data-mv="up" class="${down ? '' : 'on'}" aria-pressed="${!down}">Upp</button><button data-mv="down" class="${down ? 'on' : ''}" aria-pressed="${down}">Ner</button></div></div>
+    <p class="small muted nohelp">Korten vars pris på Cardmarket har ändrats mest på en vecka. Billigaste versionen räknas, och nysläppta kort är inte med. Uppdateras varje måndag.</p>
+    ${list.length ? `<ul class="tc-list">${list.map(x => { const key = idx[faceKey(x.name)], has = key ? owned(key) : 0;
+      return `<li><button class="tc-card" data-popen="${esc(x.name)}"><img src="${esc(S.cards[x.name]?.image || scryImg(x.name))}" alt="" loading="lazy"><b>${esc(x.name)}</b><span class="tc-pct ${x.pct > 0 ? 'good' : 'bad'}">${x.pct > 0 ? '▲ +' : '▼ −'}${Math.abs(x.pct)} %</span><span class="small muted">${krE(x.old)} → ${krE(x.now)}</span>${has ? `<span class="small good">✓ du har ${has}</span>` : ''}</button></li>`; }).join('')}</ul>` : '<p class="muted">Inga tydliga prisändringar åt det hållet den här veckan.</p>'}</div>`;
 }
 function viewHome() {
   setNav('hem');
@@ -802,7 +797,7 @@ function viewHome() {
   $('#app').innerHTML = `<div class="row"><h1>${name ? `Hej ${esc(name)}!` : 'Välkommen till Manakeep'}</h1></div>
     ${onboardHtml()}
     <nav class="home-links" aria-label="Genvägar">${links.map(([h, ic, t, sub]) => `<a class="card" href="${h}"><span class="hl-ic" aria-hidden="true">${ic}</span><b>${t}</b>${sub ? `<span class="small muted">${sub}</span>` : ''}</a>`).join('')}</nav>
-    ${topCardsHtml()}
+    ${moversHtml()}
     <div class="grid cols-2 home-grid">
       <div class="card"><h2>Nyheter</h2>
         <ul class="news">${NEWS.slice(0, 4).map(newsLi).join('')}</ul>
@@ -819,7 +814,7 @@ function viewHome() {
     </div>`;
   bindOnboard();
   $$('.tc-card').forEach(b => b.onclick = () => cardModal(b.dataset.popen));
-  $$('[data-tcbuild]').forEach(a => a.onclick = () => { (viewBuild.st ||= {}).fmt = 'modern'; });
+  $$('[data-mv]').forEach(b => b.onclick = () => { viewHome.mv.down = b.dataset.mv === 'down'; render(); });
   try { localStorage.setItem('lv-news-seen', NEWS[0].d); } catch {}
   updateNewsBadge();
 }

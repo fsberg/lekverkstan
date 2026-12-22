@@ -1273,5 +1273,6 @@ button.chip { margin: .15rem 0; }
 .tc-card { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: .15rem; width: 100%; min-width: 0; }
 .tc-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .tc-card img { width: 100%; aspect-ratio: 488 / 680; object-fit: cover; border-radius: 4.5% / 3.5%; background: var(--surface-2, #0003); margin-bottom: .2rem; }
+.tc-pct { font-weight: 700; }
 .tc-card b { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .tc-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
