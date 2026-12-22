@@ -15,6 +15,7 @@ const CARDS = {
   'Lightning Bolt': card('Lightning Bolt', 'Instant'), 'Goblin Guide': card('Goblin Guide', 'Creature — Goblin'),
   'Monastery Swiftspear': card('Monastery Swiftspear', 'Creature — Human Monk'), 'Lava Spike': card('Lava Spike', 'Sorcery'),
   'Fable of the Mirror-Breaker // Reflection of Kiki-Jiki': card('Fable of the Mirror-Breaker // Reflection of Kiki-Jiki', 'Enchantment — Saga', { eur: 10 }),
+  "Urza's Saga": card("Urza's Saga", "Enchantment Land — Urza's Saga"),
   'Smash to Smithereens': card('Smash to Smithereens', 'Instant'), 'Skewer the Critics': card('Skewer the Critics', 'Sorcery'),
   'Ragavan, Nimble Pilferer': card('Ragavan, Nimble Pilferer', 'Legendary Creature — Monkey', { eur: 40 }),
 };
@@ -22,7 +23,7 @@ const META = { updated: '2026-12-14', source: 'MTGTop8', period: 'senaste två m
   { name: 'Burn', share: 6, group: 'AGGRO', lists: 4, url: 'https://www.mtgtop8.com/archetype?a=1', main: [
     ['Lightning Bolt', 4, 1], ['Goblin Guide', 4, 1], ['Monastery Swiftspear', 4, 1], ['Lava Spike', 4, 1], ['Fable of the Mirror-Breaker', 4, .75], ['Mountain', 40, 1], ['Skewer the Critics', 3, .25]],
     side: [['Smash to Smithereens', 3, 1], ['Mountain', 12, 1]] },
-  { name: 'Ragavan Aggro', share: 12, group: 'AGGRO', lists: 4, url: 'https://www.mtgtop8.com/archetype?a=2', main: [['Ragavan, Nimble Pilferer', 4, 1], ['Skewer the Critics', 36, 1], ['Mountain', 20, 1]], side: [['Smash to Smithereens', 15, 1]] }] };
+  { name: 'Ragavan Aggro', share: 12, group: 'AGGRO', lists: 4, url: 'https://www.mtgtop8.com/archetype?a=2', main: [["Urza's Saga", 4, 1], ['Ragavan, Nimble Pilferer', 4, 1], ['Skewer the Critics', 36, 1], ['Mountain', 20, 1]], side: [['Smash to Smithereens', 15, 1]] }] };
 (async () => {
   const dom = new JSDOM(html, { url: 'http://localhost/#/bygg', runScripts: 'dangerously', pretendToBeVisual: true });
   const w = dom.window, d = w.document, $ = s => d.querySelector(s), $$ = s => [...d.querySelectorAll(s)];
@@ -69,6 +70,11 @@ const META = { updated: '2026-12-14', source: 'MTGTop8', period: 'senaste två m
   const up = $('#upPlan')?.textContent || '';
   ok(/Liknar mest Burn/.test(up), 'leken känns igen som Burn');
   ok(/Monastery Swiftspear/.test(up) && /Shock/.test(up), 'visar kort metan spelar som saknas, och ovanliga val');
+  // startsidan: veckans toppkort ur samma meta
+  w.location.hash = '#/'; await waitFor(() => $('.tc-card'));
+  const tc = $$('.tc-card');
+  ok(tc.length === 6 && tc[0].dataset.popen === 'Skewer the Critics' && /i 75 % av metan/.test(tc[0].textContent), 'toppkorten viktas med lekarnas andel av metan');
+  ok(!tc.some(b => /Mountain|Urza/.test(b.dataset.popen)) && /du har 4/.test(tc.find(b => b.dataset.popen === 'Lightning Bolt')?.textContent || ''), 'toppkorten: inga länder, och det syns vad man har');
   ok(!w.errors.length, 'inga fel: ' + w.errors.join(' | '));
   console.log(fails ? `   ${fails} FEL` : '');
   process.exit(fails ? 1 : 0);
