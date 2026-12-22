@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const DOCS = path.join(__dirname, '..', 'docs');
 const src = fs.readFileSync(path.join(DOCS, 'backend.js'), 'utf8')
-  .replace("await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm')", 'window.FAKE_SB');
+  .replace('await loadSupabase()', 'window.FAKE_SB');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log((c ? '✅ ' : '❌ ') + m); };

@@ -1,8 +1,8 @@
 // Manakeep service worker: appen och kortbilder finns kvar utan nät.
 // Appens egna filer hämtas alltid från nätet först (så att uppdateringar syns direkt),
 // bibliotek och kortbilder tas från cachen först.
-const APP = 'lv-app-85', LIB = 'lv-lib-1', IMG = 'lv-img-1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'life.js', 'rules.js', 'tour.js', 'sets.js', 'start.js', 'backend.js', 'config.js', 'i18n.js', 'lang-en.js', 'icon-96.png', 'favicon-32.png', 'fonts/cinzel-latin.woff2', 'manifest.webmanifest'];
+const APP = 'lv-app-86', LIB = 'lv-lib-1', IMG = 'lv-img-2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'life.js', 'rules.js', 'tour.js', 'sets.js', 'start.js', 'backend.js', 'config.js', 'vendor/supabase-2.45.4.js', 'i18n.js', 'lang-en.js', 'icon-96.png', 'favicon-32.png', 'fonts/cinzel-latin.woff2', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -15,11 +15,11 @@ async function trim(cache, max) {
   const keys = await cache.keys();
   for (const k of keys.slice(0, Math.max(0, keys.length - max))) await cache.delete(k);
 }
-async function cacheFirst(req, name, max) {
+async function cacheFirst(req, name, max, get = fetch) {
   const cache = await caches.open(name);
   const hit = await cache.match(req);
   if (hit) return hit;
-  const res = await fetch(req);
+  const res = await get(req);
   if (res.ok || res.type === 'opaque') { cache.put(req, res.clone()); if (max) trim(cache, max); }
   return res;
 }
@@ -63,6 +63,7 @@ self.addEventListener('fetch', e => {
   } else if (url.hostname === 'cdn.jsdelivr.net') {
     e.respondWith(cacheFirst(req, LIB));
   } else if (url.hostname === 'cards.scryfall.io') {
-    e.respondWith(cacheFirst(req, IMG, 400));
+    // hämtas öppet (cors): annars räknar webbläsaren varje bild som flera MB av appens lagring
+    e.respondWith(cacheFirst(req, IMG, 400, r => fetch(r.url, { mode: 'cors', credentials: 'omit' }).catch(() => fetch(r))));
   }
 });

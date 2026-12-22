@@ -7,7 +7,7 @@ const path = require('path');
 const DOCS = path.join(__dirname, '..', 'docs');
 const rd = f => fs.readFileSync(path.join(DOCS, f + '.js'), 'utf8');
 const html = fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8').replace(/<script src=[^>]*><\/script>/g, '');
-const backend = rd('backend').replace(/const \{ createClient \} = [^\n]+/, 'const { createClient } = window.FAKE_SB;');
+const backend = rd('backend').replace('await loadSupabase()', 'window.FAKE_SB');
 const appJs = ['app', 'life', 'rules', 'tour', 'start'].map(rd).join('\n');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -28,6 +28,7 @@ function makeDb() {
     const q = { op: 'select', f: [], body: null, ret: false, one: 0 };
     const run = async () => {
       await sleep(db.delay());
+      if (db.missing?.includes(table)) return { data: null, error: { message: 'relation does not exist' } };
       const rows = t[table] || (t[table] = []);
       const hit = r => q.f.every(([k, v]) => r[k] === v);
       let out;
@@ -80,6 +81,14 @@ const idle = async () => { await sleep(420); for (let i = 0; i < 3; i++) await s
   let pc = await device(db), mob = await device(db);
   const dk = (w, id) => w.T.S.decks.find(d => d.id === id);
   const set = (w, id, name, n) => { const d = dk(w, id), c = d.cards.find(x => x.name === name); if (!n) d.cards = d.cards.filter(x => x !== c); else if (c) c.qty = n; else d.cards.push({ name, qty: n, board: 'main' }); w.T.saveDeckSoon(d); };
+
+  // 0. start: alla delar är på, och en gammal databas stänger bara av det som saknas
+  const st = await pc.T.api('/api/state');
+  ok(['v3', 'v4', 'v6', 'v7', 'v8', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v20'].every(k => st[k] === true), 'full databas: alla delar är påslagna');
+  { const od = makeDb(); od.missing = ['lv_posts', 'lv_tournaments', 'lv_push_subs']; const x = await device(od), s = x.T.S;
+    ok(s.v12 && !s.v13 && s.v15 && !s.v16 && s.v17 && !s.v20, 'saknade tabeller stänger bara av sin egen del'); x.close();
+    const td = makeDb(); td.delay = () => 30; const y = await device(td); const t0 = Date.now(); await y.T.api('/api/state'); const ms = Date.now() - t0;
+    ok(ms < 150, `läget läses i en omgång (${ms} ms med 30 ms per fråga)`); y.close(); }
 
   // 1. två lekar i snabb följd
   set(pc, A0.id, 'Bolt', 3); set(pc, B0.id, 'Opt', 2); await idle();

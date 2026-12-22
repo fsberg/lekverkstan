@@ -262,8 +262,16 @@
     }
   }
 
+  // biblioteket ligger i appen (docs/vendor), så att inloggningen inte hänger på någon annans server
+  const loadSupabase = () => new Promise((yes, no) => {
+    const sc = document.createElement('script');
+    sc.src = 'vendor/supabase-2.45.4.js?v=1';
+    sc.onload = () => window.supabase?.createClient ? yes(window.supabase) : no(new Error('Kunde inte ladda appen'));
+    sc.onerror = () => no(new Error('Kunde inte ladda appen'));
+    document.head.appendChild(sc);
+  });
   window.LV_READY = (async () => {
-    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+    const { createClient } = await loadSupabase();
     sb = createClient(C.SUPABASE_URL, C.SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
     sb.auth.onAuthStateChange((ev, ses) => {
       if (ev === 'PASSWORD_RECOVERY') newPasswordScreen();
@@ -411,56 +419,45 @@
     const p = url.pathname;
 
     if (p === '/api/state') {
-      const [d, c] = await Promise.all([
+      // Allt läses samtidigt. has() kollar om en tabell eller kolumn finns: saknas den (gammal databas) stängs bara den delen av.
+      const has = async (table, col = 'id') => !(await sb.from(table).select(col).limit(0)).error;
+      const [d, c, t, g, pr, w, l, cm, sh, wa, act, cmy, us, h6, h7, h10, h11, h12, h13, h14a, h14b, h15, h16, h17, h20] = await Promise.all([
         // bara egna rader – RLS släpper också igenom andras publika lekar och bytesrader
         sb.from('lv_decks').select('*').eq('owner', user.id).order('updated', { ascending: false }),
         allRows(() => sb.from('lv_collection').select('name, qty').eq('owner', user.id).order('name')),
-      ]);
-      fail(d.error); fail(c.error);
-      // v2-tabeller: saknas de (gammal databas) blir det bara tomt
-      const [t, g, pr, w, l, cm, bu, sh, ev, wa, mt] = await Promise.all([
+        // v2
         allRows(() => sb.from('lv_collection').select('name, for_trade').eq('owner', user.id).gt('for_trade', 0).order('name')),
         sb.from('lv_games').select('*').order('played_on', { ascending: false }).order('created', { ascending: false }),
         sb.from('lv_profiles').select('display_name').eq('user_id', user.id).maybeSingle(),
-        // v3-tabeller
+        // v3
         sb.from('lv_wishlist').select('*').order('created'),
         sb.from('lv_loans').select('*').order('lent_on', { ascending: false }),
         // v4: datum och utgåvor
         allRows(() => sb.from('lv_collection').select('name, added, prints').eq('owner', user.id).order('name')),
-        // v6: ihopbyggda lekar
-        sb.from('lv_decks').select('built').limit(0),
-        // v7: topplista och spelkvällar
+        // egna val i profilen: topplista (v7), bytesförslag (v8), aktivitet (v15), community (v20)
         sb.from('lv_profiles').select('share_games').eq('user_id', user.id).maybeSingle(),
-        sb.from('lv_events').select('id').limit(0),
-        // v8: bytesförslag
         sb.from('lv_profiles').select('share_wants').eq('user_id', user.id).maybeSingle(),
-        // v10: matcher loggas hos alla spelare
-        sb.from('lv_games').select('match_id').limit(0),
+        sb.from('lv_profiles').select('share_activity').eq('user_id', user.id).maybeSingle(),
+        sb.from('lv_profiles').select('community').eq('user_id', user.id).maybeSingle(),
+        // användare som går att välja som spelare (bara de som har ett namn)
+        sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500),
+        has('lv_decks', 'built'),       // v6: ihopbyggda lekar
+        has('lv_events'),               // v7: spelkvällar
+        has('lv_games', 'match_id'),    // v10: matcher loggas hos alla spelare
+        has('lv_groups'),               // v11: grupper
+        has('lv_groups', 'signup'),     // v12: gruppkoden fungerar som inbjudan, turneringsmatcher
+        has('lv_tournaments'),          // v13: turneringar i molnet
+        has('lv_decks', 'log'), has('lv_games', 'details'), // v14: ändringslogg per lek och matchdetaljer
+        has('lv_activity'),             // v15: aktivitetsflöde
+        has('lv_push_subs', 'endpoint'), // v16: push-notiser
+        has('lv_decks', 'cover'),       // v17: egen lekbild
+        has('lv_posts'),                // v20: egna anteckningar och community
       ]);
-      v10 = !mt.error;
-      // v11: grupper
-      v11 = !(await sb.from('lv_groups').select('id').limit(0)).error;
-      // v12: gruppkoden fungerar som inbjudan, turneringsmatcher
-      v12 = v11 && !(await sb.from('lv_groups').select('signup').limit(0)).error;
-      // v13: turneringar i molnet
-      v13 = v12 && !(await sb.from('lv_tournaments').select('id').limit(0)).error;
-      // v14: ändringslogg per lek och matchdetaljer
-      v14 = !(await sb.from('lv_decks').select('log').limit(0)).error && !(await sb.from('lv_games').select('details').limit(0)).error;
-      // v15: aktivitetsflöde, topplista med detaljer
-      const act = v14 ? await sb.from('lv_profiles').select('share_activity').eq('user_id', user.id).maybeSingle() : { error: true };
-      v15 = !act.error && !(await sb.from('lv_activity').select('id').limit(0)).error;
-      // v16: push-notiser
-      v16 = v15 && !(await sb.from('lv_push_subs').select('endpoint').limit(0)).error;
-      // v17: egen lekbild
-      v17 = !(await sb.from('lv_decks').select('cover').limit(0)).error;
-      // v20: egna anteckningar och community
-      const cmy = await sb.from('lv_profiles').select('community').eq('user_id', user.id).maybeSingle();
-      v20 = !cmy.error && !(await sb.from('lv_posts').select('id').limit(0)).error;
-      // användare som går att välja som spelare (bara de som har ett namn)
-      const us = v10 ? await sb.from('lv_profiles').select('user_id, display_name').neq('display_name', '').limit(500) : { data: [] };
-      v7 = !ev.error && !sh.error;
-      v8 = !wa.error;
-      v4 = !cm.error;
+      fail(d.error); fail(c.error);
+      v4 = !cm.error; v7 = h7 && !sh.error; v8 = !wa.error; v10 = h10;
+      v11 = h11; v12 = v11 && h12; v13 = v12 && h13;
+      v14 = h14a && h14b; v15 = v14 && !act.error && h15; v16 = v15 && h16; v17 = h17;
+      v20 = !cmy.error && h20;
       for (const k of Object.keys(colQty)) delete colQty[k];
       for (const r of c.data) colQty[r.name] = r.qty;
       // läget hämtas ibland om bara för användarlistan: då ska lekarna i minnet fortfarande jämföras med det de utgick från
@@ -472,8 +469,8 @@
         games: g.error ? [] : g.data,
         wishlist: w.error ? [] : w.data.map(wishOut),
         loans: l.error ? [] : l.data,
-        v3: !w.error, v4, v6: !bu.error, v7, v8, v10, v11, v12, v13, v14, v15, v16, v17, v20,
-        users: (us.data || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
+        v3: !w.error, v4, v6: h6, v7, v8, v10, v11, v12, v13, v14, v15, v16, v17, v20,
+        users: ((v10 && us.data) || []).map(r => ({ id: r.user_id, name: String(r.display_name || '').trim().slice(0, 20) })).filter(u => u.name),
         colmeta: v4 ? Object.fromEntries(cm.data.map(r => [r.name, { added: Date.parse(r.added), prints: r.prints || [] }])) : {},
         profile: { id: user.id, name: pr.data?.display_name || '', email: user.email, share: !!sh.data?.share_games, wants: !!wa.data?.share_wants, activity: v15 ? act.data?.share_activity !== false : false, community: v20 ? !!cmy.data?.community : false },
         cloud: true,
